@@ -66,8 +66,9 @@ CHECK_SECONDS = 600
 PRESENT_SECONDS = 30
 ABSENT_SECONDS = 60
 
-CONNECT_TIMEOUT = 30
-CONFIRM_TIMEOUT = 5
+# Commands can get lost: repeat them until the station confirms.
+COMMAND_TIMEOUT = 40
+CONFIRM_TIMEOUT = 2
 
 
 class StationCoordinator(DataUpdateCoordinator[None]):
@@ -140,17 +141,10 @@ class StationCoordinator(DataUpdateCoordinator[None]):
             self._command_waiting = True
             self._wake.set()
             try:
-                async with asyncio.timeout(CONNECT_TIMEOUT):
-                    await self._ready.wait()
-                if (client := self._client) is None:
-                    raise BleakError("disconnected")
-                self._confirmed.clear()
-                await client.write_gatt_char(
-                    STATION_WRITE_UUID, target_command(channel, target), response=False
-                )
-                async with asyncio.timeout(CONFIRM_TIMEOUT):
-                    await self._confirmed.wait()
-            except (BleakError, TimeoutError) as err:
+                async with asyncio.timeout(COMMAND_TIMEOUT):
+                    while not await self._send(target_command(channel, target)):
+                        pass
+            except TimeoutError as err:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN, translation_key="station_unreachable"
                 ) from err
@@ -158,6 +152,23 @@ class StationCoordinator(DataUpdateCoordinator[None]):
                 self._command_waiting = False
         self.targets[channel] = target
         self.async_update_listeners()
+
+    async def _send(self, command: bytes) -> bool:
+        """Send a command once; False if the station did not confirm it."""
+        await self._ready.wait()
+        self._confirmed.clear()
+        try:
+            async with asyncio.timeout(CONFIRM_TIMEOUT):
+                if self._client is not None:
+                    await self._client.write_gatt_char(
+                        STATION_WRITE_UUID, command, response=False
+                    )
+                await self._confirmed.wait()
+        except (BleakError, TimeoutError) as err:
+            _LOGGER.debug("%s: command not confirmed: %r", self.name, err)
+            await asyncio.sleep(0.5)
+            return False
+        return True
 
     async def _run(self) -> None:
         """Connect whenever the station is wanted."""
@@ -170,7 +181,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
                 except (BleakError, TimeoutError) as err:
                     _LOGGER.debug("%s: connection failed: %s", self.name, err)
                     pause = RECONNECT_SECONDS
-            await self._pause(pause)
+            await self._pause(1 if self._command_waiting else pause)
 
     async def _pause(self, seconds: float) -> None:
         """Wait, but not longer than until something happens."""
@@ -256,7 +267,11 @@ class StationCoordinator(DataUpdateCoordinator[None]):
                 self._check_at = self._disconnected_at + CHECK_SECONDS
             else:
                 self._check_at = 0.0
-            self._clear(keep_voltage=released and self.connection == CONNECTION_AUTO)
+            _LOGGER.debug(
+                "%s: %s", self.name, "released" if released else "connection lost"
+            )
+            # In automatic mode it is kept until the station is gone for a while.
+            self._clear(keep_voltage=self.connection == CONNECTION_AUTO)
             await client.disconnect()
         return released
 

@@ -206,13 +206,13 @@ async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> 
     assert state(hass, f"{STATION}_2_battery") == "unavailable"
     assert state(hass, f"{ADDRESS}_core_temperature") == "71.6"
 
-    # Losing the connection clears everything.
+    # Losing the connection clears the readings, but not the station's battery.
     connect.call_args.kwargs["disconnected_callback"](client)
     async with asyncio.timeout(5):
         while client.disconnect.await_count == 0:
             await asyncio.sleep(0)
     await hass.async_block_till_done()
-    assert state(hass, f"{STATION}_battery") == "unavailable"
+    assert state(hass, f"{STATION}_battery") == "100"
     assert state(hass, f"{ADDRESS}_core_temperature") == "unavailable"
 
     # Changing the assignment reloads the station.
@@ -292,8 +292,14 @@ async def test_target_and_connection(
     assert float(hass.states.get(number).state) == 0
     assert hass.states.get(select).state == "auto"
 
+    monkeypatch.setattr(station_module, "CONFIRM_TIMEOUT", 0.05)
+    attempts = 0
+
     async def confirm(*_: object, **__: object) -> None:
-        notify(None, bytearray.fromhex("ff00000000"))
+        nonlocal attempts
+        attempts += 1
+        if attempts > 1:  # The first command gets lost.
+            notify(None, bytearray.fromhex("ff00000000"))
 
     client.write_gatt_char.side_effect = confirm
     for value, command in ((60, "0103015802"), (0, "020301")):
