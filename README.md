@@ -6,6 +6,10 @@ their charging station. It works locally over Bluetooth. No cloud, no app and no
 > **Beta.** The data format is undocumented and was derived from the four probes of one Easy Check
 > Quadro set. Temperatures below 0 °C and error codes are untested. Do not rely on it for food safety.
 
+![Tile cards with core, ambient and target temperature of two probes](https://raw.githubusercontent.com/TiDo12345/ha-outdoorchef-easy-check/main/images/dashboard.png)
+
+*Example dashboard with tile cards and sample values. The integration provides the entities, you add the cards.*
+
 ## Sensors per probe
 
 | Sensor | Unit |
