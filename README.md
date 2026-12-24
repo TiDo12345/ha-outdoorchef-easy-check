@@ -50,17 +50,20 @@ the probes are.
 
 ## Installation
 
-[![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=TiDo12345&repository=ha-outdoorchef-easy-check&category=integration)
+[![Open this repository in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=TiDo12345&repository=ha-outdoorchef-easy-check&category=integration)
+
+Since Home Assistant 2026.11, HACS is built in as the **Marketplace** under **Settings**. In Home Assistant
+2026.10, use HACS instead, the steps are the same.
 
 Use the button above and continue with step 3, or start with step 1:
 
-1. In HACS, open the menu at the top right and choose **Custom repositories**.
+1. In the Marketplace, open the menu at the top right and choose **Custom repositories**.
 2. Add `https://github.com/TiDo12345/ha-outdoorchef-easy-check` with type **Integration**.
 3. Download **Outdoorchef Easy Check** and restart Home Assistant.
 4. Take the probes out of the charger. They appear as discovered under
    **Settings > Devices & services**. Add each one there.
 
-Without HACS, copy `custom_components/outdoorchef_easy_check` into the `custom_components` folder of
+To install it by hand, copy `custom_components/outdoorchef_easy_check` into the `custom_components` folder of
 your configuration and restart.
 
 A probe is named after the last four digits of its Bluetooth address. You can rename it in Home Assistant.
