@@ -4,6 +4,15 @@
     "step": {
       "bluetooth_confirm": {
         "description": "Set up {name}?"
+      },
+      "station": {
+        "description": "Set up {name}? Select the matching probe for each number on the station. Its sensors then also get their values through the station. Channels without a probe get their own sensors. While Home Assistant is connected, the manufacturer's app cannot use the station.",
+        "data": {
+          "channel_1": "Probe on channel 1",
+          "channel_2": "Probe on channel 2",
+          "channel_3": "Probe on channel 3",
+          "channel_4": "Probe on channel 4"
+        }
       }
     },
     "abort": {
@@ -11,6 +20,9 @@
       "already_in_progress": "The probe is already set up or being set up.",
       "not_supported": "This is not an Easy Check probe.",
       "discovery_only": "Take the probe out of the charger. Home Assistant then discovers it."
+    },
+    "error": {
+      "duplicate_probe": "A probe can only be assigned to one channel."
     }
   },
   "entity": {
@@ -20,7 +32,32 @@
       },
       "ambient_temperature": {
         "name": "Ambient temperature"
+      },
+      "channel_core_temperature": {
+        "name": "Probe {channel} core temperature"
+      },
+      "channel_ambient_temperature": {
+        "name": "Probe {channel} ambient temperature"
+      },
+      "channel_battery": {
+        "name": "Probe {channel} battery"
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Select the matching probe for each number on the station.",
+        "data": {
+          "channel_1": "Probe on channel 1",
+          "channel_2": "Probe on channel 2",
+          "channel_3": "Probe on channel 3",
+          "channel_4": "Probe on channel 4"
+        }
+      }
+    },
+    "error": {
+      "duplicate_probe": "A probe can only be assigned to one channel."
     }
   }
 }

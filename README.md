@@ -1,7 +1,7 @@
 # Outdoorchef Easy Check for Home Assistant
 
-Unofficial Home Assistant integration for the wireless **Outdoorchef Easy Check** meat probes.
-It listens to the Bluetooth advertisements the probes send. No cloud, no app and no pairing needed.
+Unofficial Home Assistant integration for the wireless **Outdoorchef Easy Check** meat probes and
+their charging station. It works locally over Bluetooth. No cloud, no app and no pairing needed.
 
 > **Beta.** The data format is undocumented and was derived from the four probes of one Easy Check
 > Quadro set. Temperatures below 0 °C and error codes are untested. Do not rely on it for food safety.
@@ -14,11 +14,27 @@ It listens to the Bluetooth advertisements the probes send. No cloud, no app and
 | Ambient temperature | °C |
 | Battery | % |
 
+## Charging station (optional)
+
+The probes work without the station. If you add the station (`FM2301+`), Home Assistant connects to it
+and receives all four probes through it. This helps when the station is closer to Home Assistant than
+the probes are.
+
+- Assign each station channel to a probe when adding the station, or later under **Configure**. The
+  probe's own sensors then use whichever value arrived last, directly or through the station.
+- A channel without an assigned probe gets its own three sensors on the station's device.
+- The station also reports its battery voltage and a rough battery level in steps (100, 74, 49, 0 %).
+- The station accepts one connection at a time. While Home Assistant is connected, the manufacturer's
+  app cannot use it. Disable the station's entry in Home Assistant to use the app.
+- Home Assistant's own **Probe Plus** integration discovers the station too, but shows only two of the
+  four probes. Use one of the two integrations, not both.
+
 ## Requirements
 
 - Home Assistant 2026.10 or newer
 - A Bluetooth adapter [supported by Home Assistant](https://www.home-assistant.io/integrations/bluetooth/)
-  within range of the probes. Bluetooth proxies should work too, but are untested.
+  within range of the probes or the station. Bluetooth proxies should work too, but are untested.
+  The station needs an adapter or proxy that supports active connections.
 
 ## Installation
 
@@ -38,6 +54,7 @@ A probe is named after the last four digits of its Bluetooth address. You can re
 | Model | Status |
 |---|---|
 | Easy Check Quadro | Works |
+| Charging station of the Easy Check Quadro (`FM2301+`) | Works |
 | Other Easy Check models | Untested, feedback welcome |
 | Gourmet Check | Not supported, uses a different format |
 
@@ -46,6 +63,8 @@ UUID `0xAE65` from **Settings > Devices & services > Bluetooth > Advertisement m
 six bytes are the Bluetooth address of your probe, replace them if you do not want to share it.
 
 ## Data format
+
+### Probe
 
 Service data for UUID `0xAE65`, 16 bytes:
 
@@ -57,6 +76,21 @@ Service data for UUID `0xAE65`, 16 bytes:
 | 7 | Battery in percent |
 | 8–9 | Ambient temperature in 0.1 °C, little endian |
 | 10–15 | Bluetooth address of the probe, reversed |
+
+### Station
+
+Notifications of characteristic `0xFF01`, numbers little endian:
+
+| Start | Length | Content |
+|---|---|---|
+| `00 00` | 9 | Channel, battery in percent, core and ambient temperature in 0.1 °C, signal strength |
+| `00 01` | 8 | Station battery in mV, then one byte per channel (meaning assumed) |
+| `00 05` | 41 | Sent once after connecting, not used by this integration |
+
+## Credits
+
+The station's message types and battery limits were cross-checked with
+[pyprobeplus](https://github.com/pantherale0/pyprobeplus) (Apache-2.0).
 
 ## Disclaimer
 

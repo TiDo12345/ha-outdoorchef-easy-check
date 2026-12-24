@@ -1,6 +1,7 @@
 """Discovery, setup and unload inside Home Assistant."""
 
-from unittest.mock import patch
+import asyncio
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -13,9 +14,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.outdoorchef_easy_check import station as station_module
 from custom_components.outdoorchef_easy_check.const import DOMAIN, SERVICE_DATA_UUID
 
 ADDRESS = "AA:BB:CC:DD:EE:FF"
+STATION = "11:22:33:44:55:66"
 PACKET = bytes.fromhex("100c03e1cc02aa648403ffeeddccbbaa")
 
 
@@ -91,3 +96,110 @@ async def test_manual(hass: HomeAssistant) -> None:
         DOMAIN, context={"source": SOURCE_USER}
     )
     assert result["reason"] == "discovery_only"
+
+
+def station_info() -> BluetoothServiceInfoBleak:
+    """Build an advertisement of the station."""
+    return BluetoothServiceInfoBleak(
+        name="FM2301+",
+        address=STATION,
+        rssi=-60,
+        manufacturer_data={36606: b"\x66\x55\x44\x33\x22\x11"},
+        service_data={},
+        service_uuids=[],
+        source="local",
+        device=BLEDevice(STATION, "FM2301+", {}),
+        advertisement=None,
+        connectable=True,
+        time=0,
+        tx_power=None,
+    )
+
+
+def state(hass: HomeAssistant, unique_id: str) -> str:
+    """State of the sensor with this unique ID."""
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, unique_id)
+    assert entity_id is not None, unique_id
+    return hass.states.get(entity_id).state
+
+
+async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Channel 1 feeds the assigned probe, channel 2 its own sensors."""
+    probe = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    probe.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(probe.entry_id)
+    await hass.async_block_till_done()
+    assert state(hass, f"{ADDRESS}_core_temperature") == "unavailable"
+
+    client = AsyncMock()
+    connect = AsyncMock(return_value=client)
+    monkeypatch.setattr(station_module, "establish_connection", connect)
+    monkeypatch.setattr(
+        station_module,
+        "async_ble_device_from_address",
+        lambda *_: BLEDevice(STATION, "FM2301+", {}),
+    )
+    subscribed = asyncio.Event()
+    client.start_notify.side_effect = lambda *_: subscribed.set()
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=station_info()
+    )
+    assert result["step_id"] == "station"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"channel_1": ADDRESS, "channel_2": ADDRESS}
+    )
+    assert result["errors"] == {"base": "duplicate_probe"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"channel_1": ADDRESS}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Easy Check Station 5566"
+    entry = result["result"]
+    async with asyncio.timeout(5):
+        await subscribed.wait()
+
+    notify = client.start_notify.call_args.args[1]
+    for frame in ("00000164cc028403c9", "00000232d700d200d5", "0001980f01010101"):
+        notify(None, bytearray.fromhex(frame))
+    await hass.async_block_till_done()
+    assert state(hass, f"{ADDRESS}_core_temperature") == "71.6"
+    assert state(hass, f"{STATION}_2_core_temperature") == "21.5"
+    assert state(hass, f"{STATION}_2_ambient_temperature") == "21.0"
+    assert state(hass, f"{STATION}_2_battery") == "50"
+    assert state(hass, f"{STATION}_3_battery") == "unavailable"
+    assert state(hass, f"{STATION}_battery") == "100"
+    assert float(state(hass, f"{STATION}_voltage")) == 3.992
+    registry = er.async_get(hass)
+    assert not registry.async_get_entity_id("sensor", DOMAIN, f"{STATION}_1_battery")
+
+    # A probe the station no longer receives becomes unavailable.
+    coordinator = entry.runtime_data
+    coordinator._channel_seen[2] -= station_module.CHANNEL_TIMEOUT + 1
+    notify(None, bytearray.fromhex("0001980f01010101"))
+    await hass.async_block_till_done()
+    assert state(hass, f"{STATION}_2_battery") == "unavailable"
+    assert state(hass, f"{ADDRESS}_core_temperature") == "71.6"
+
+    # Losing the connection clears everything.
+    connect.call_args.kwargs["disconnected_callback"](client)
+    async with asyncio.timeout(5):
+        while client.disconnect.await_count == 0:
+            await asyncio.sleep(0)
+    await hass.async_block_till_done()
+    assert state(hass, f"{STATION}_battery") == "unavailable"
+    assert state(hass, f"{ADDRESS}_core_temperature") == "unavailable"
+
+    # Changing the assignment reloads the station.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"channel_2": ADDRESS}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.runtime_data.probes == {2: ADDRESS}
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED

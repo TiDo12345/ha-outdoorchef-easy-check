@@ -54,3 +54,29 @@ def test_wrong_length(data: bytes | None) -> None:
 
 def test_foreign_address() -> None:
     assert parser.parse("AA:BB:CC:DD:EE:00", packet()) is None
+
+
+def test_station_probe_frame() -> None:
+    update = parser.parse_station(bytes.fromhex("00000364cc028403c9"))
+    assert update.readings == {3: parser.Reading(71.6, 90.0, 100)}
+    assert update.voltage is None
+
+
+def test_station_battery_frame() -> None:
+    update = parser.parse_station(bytes.fromhex("0001980f01010101"))
+    assert update.voltage == 3.992
+    assert update.readings == {}
+
+
+@pytest.mark.parametrize(
+    "data", ["", "0000", "00000064cc028403c9", "00000564cc028403c9", "0005" + "00" * 39]
+)
+def test_station_other_frames(data: str) -> None:
+    assert parser.parse_station(bytes.fromhex(data)) is None
+
+
+@pytest.mark.parametrize(
+    ("voltage", "level"), [(4.1, 100), (3.9, 100), (3.8, 74), (3.5, 49), (3.3, 0)]
+)
+def test_station_battery_level(voltage: float, level: int) -> None:
+    assert parser.station_battery(voltage) == level
