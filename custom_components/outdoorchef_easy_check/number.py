@@ -66,4 +66,5 @@ class TargetNumber(StationEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Store the target in the station; 0 removes it."""
-        await self.coordinator.async_set_target(self._channel, value or None)
+        # Converted from °F, "none" may arrive as a tiny value instead of 0.
+        await self.coordinator.async_set_target(self._channel, round(value, 1) or None)

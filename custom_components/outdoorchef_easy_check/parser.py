@@ -68,7 +68,7 @@ def parse(address: str, data: bytes | None) -> Reading | None:
     """Decode service data; None if the packet is not from a probe."""
     if data is None or len(data) != LENGTH:
         return None
-    if data[:9:-1] != bytes.fromhex(address.replace(":", "")):
+    if data[:9:-1].hex() != address.replace(":", "").lower():
         return None
     return _reading(data[7], data[4:6], data[8:10])
 

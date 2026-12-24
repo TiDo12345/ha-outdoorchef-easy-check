@@ -1,0 +1,28 @@
+name: Other model
+description: Tell us whether your Easy Check model works
+labels: [enhancement]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Model and article number
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works
+        - Discovered, but shows wrong values
+        - Not discovered
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Received data
+      description: >-
+        If it does not work, attach the diagnostics, or copy the entry of your probe from
+        Settings > Devices & services > Bluetooth > Advertisement monitor. Replace the Bluetooth
+        address if you do not want to share it.

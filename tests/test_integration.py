@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("pytest_homeassistant_custom_component")
 
 from bleak.backends.device import BLEDevice
+from bleak.exc import BleakError
 from habluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -25,6 +26,9 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.outdoorchef_easy_check import station as station_module
 from custom_components.outdoorchef_easy_check.const import DOMAIN, SERVICE_DATA_UUID
+from custom_components.outdoorchef_easy_check.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
 
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 STATION = "11:22:33:44:55:66"
@@ -343,4 +347,128 @@ async def test_target_and_connection(
         await hass.services.async_call(
             "number", "set_value", {"entity_id": number, "value": 50}, blocking=True
         )
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def add_station(hass: HomeAssistant, options: dict[str, str]) -> MockConfigEntry:
+    """Add the station to Home Assistant without setting it up."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=STATION,
+        title="Station",
+        data={"address": STATION, "station": True},
+        options=options,
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_unexpected_error_and_failing_disconnect(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep trying after any error, but stop for good when unloaded."""
+    monkeypatch.setattr(station_module, "MAX_RECONNECT_SECONDS", 0.01)
+    client, connect, subscribed = fake_station(monkeypatch)
+    connect.side_effect = [RuntimeError("unexpected"), BleakError("weak"), client]
+    client.disconnect.side_effect = BleakError("already gone")
+    entry = add_station(hass, {"connection": "always"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    async with asyncio.timeout(5):
+        await subscribed.wait()
+    assert connect.await_count == 3
+    task = entry.runtime_data._task
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert task.done()
+    assert client.disconnect.await_count == 1
+
+
+async def test_retry_takes_longer(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wait longer after each failure, and start over once data arrives."""
+    coordinator = station_module.StationCoordinator(hass, add_station(hass, {}))
+    assert [coordinator._retry_seconds() for _ in range(5)] == [15, 30, 60, 120, 120]
+    coordinator.async_handle_data(bytes.fromhex("0001980f01010101"))
+    assert coordinator._retry_seconds() == 15
+
+
+async def test_command_without_status(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command is sent even if the status after connecting got lost."""
+    monkeypatch.setattr(station_module, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(station_module, "STATUS_SECONDS", 0)
+    client, _, subscribed = fake_station(monkeypatch)
+    entry = add_station(hass, {"connection": "always"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    async with asyncio.timeout(5):
+        await subscribed.wait()
+    notify = client.start_notify.call_args.args[1]
+    client.write_gatt_char.side_effect = lambda *_, **__: notify(
+        None, bytearray.fromhex("ff00000000")
+    )
+    async with asyncio.timeout(5):
+        await entry.runtime_data.async_set_target(2, 55)
+    assert entry.runtime_data.targets == {2: 55}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_removed_probe_frees_channel(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Removing a probe gives its channel own sensors again."""
+    fake_station(monkeypatch)
+    probe = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    probe.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(probe.entry_id)
+    await hass.async_block_till_done()
+    entry = add_station(hass, {"channel_1": ADDRESS, "connection": "off"})
+    if entry.state is ConfigEntryState.NOT_LOADED:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    key = f"{STATION}_1_battery"
+    registry = er.async_get(hass)
+    assert not registry.async_get_entity_id("sensor", DOMAIN, key)
+
+    await hass.config_entries.async_remove(probe.entry_id)
+    await hass.async_block_till_done()
+    assert entry.options == {"connection": "off"}
+    assert registry.async_get_entity_id("sensor", DOMAIN, key)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_diagnostics(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Diagnostics show the raw data, but no address."""
+    client, _, subscribed = fake_station(monkeypatch)
+    probe = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    probe.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(probe.entry_id)
+    await hass.async_block_till_done()
+    entry = add_station(hass, {"channel_1": ADDRESS, "connection": "always"})
+    if entry.state is ConfigEntryState.NOT_LOADED:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    async with asyncio.timeout(5):
+        await subscribed.wait()
+    notify = client.start_notify.call_args.args[1]
+    for frame in ("0009ffeeddccbbaa", "0009112233445566", STATUS):
+        notify(None, bytearray.fromhex(frame))
+
+    path = "custom_components.outdoorchef_easy_check.diagnostics.async_last_service_info"
+    with patch(path, return_value=station_info()):
+        result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["last_notifications"] == ["0009000000000000", STATUS]
+    assert result["assigned_channels"] == [1]
+    assert "5566" not in str(result)
+    with patch(path, return_value=service_info()):
+        result = await async_get_config_entry_diagnostics(hass, probe)
+    assert result["service_data"] == "100c03e1cc02aa648403000000000000"
+    with patch(path, return_value=None):
+        result = await async_get_config_entry_diagnostics(hass, probe)
+    assert result["service_data"] is None
     assert await hass.config_entries.async_unload(entry.entry_id)

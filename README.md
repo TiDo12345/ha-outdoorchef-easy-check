@@ -33,7 +33,7 @@ the probes are.
     received directly. Otherwise it only looks in for a few seconds every ten minutes.
   - **Always**: stays connected, the app cannot use the station.
   - **Off**: never connects, for example to use the app with probes out of direct range.
-- Each probe has a **target temperature** (0 = none). It is stored in the station and shared with the
+- Each probe has a **target temperature** (0 °C or 32 °F = none). It is stored in the station and shared with the
   app. Changing it needs a probe outside the charger and the app closed. Changes made in the app appear
   the next time Home Assistant connects.
 - Home Assistant's own **Probe Plus** integration discovers the station too, but shows only two of the
@@ -47,6 +47,10 @@ the probes are.
   The station needs an adapter or proxy that supports active connections.
 
 ## Installation
+
+[![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=TiDo12345&repository=ha-outdoorchef-easy-check&category=integration)
+
+Use the button above and continue with step 3, or start with step 1:
 
 1. In HACS, open the menu at the top right and choose **Custom repositories**.
 2. Add `https://github.com/TiDo12345/ha-outdoorchef-easy-check` with type **Integration**.
@@ -68,9 +72,17 @@ A probe is named after the last four digits of its Bluetooth address. You can re
 | Other Easy Check models | Untested, feedback welcome |
 | Gourmet Check | Not supported, uses a different format |
 
-If your probe is not discovered or shows wrong values, please open an issue with the service data for
-UUID `0xAE65` from **Settings > Devices & services > Bluetooth > Advertisement monitor**. The last
-six bytes are the Bluetooth address of your probe, replace them if you do not want to share it.
+## Problems and other models
+
+Please [open an issue](https://github.com/TiDo12345/ha-outdoorchef-easy-check/issues/new/choose).
+
+- **Wrong values or connection problems:** attach the diagnostics. Open the probe or station under
+  **Settings > Devices & services > Outdoorchef Easy Check** and choose **Download diagnostics**
+  in its menu. The integration's own part contains no Bluetooth addresses. Look through the rest of
+  the file before you post it.
+- **Probe not discovered:** copy the service data for UUID `0xAE65` from
+  **Settings > Devices & services > Bluetooth > Advertisement monitor**. The last six bytes are the
+  Bluetooth address of your probe, replace them if you do not want to share it.
 
 ## Data format
 

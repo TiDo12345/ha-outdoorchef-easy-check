@@ -1,0 +1,41 @@
+name: Problem
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version of the integration
+      placeholder: 0.4.0
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Version of Home Assistant
+      placeholder: 2026.12.3
+    validations:
+      required: true
+  - type: dropdown
+    id: bluetooth
+    attributes:
+      label: How does Home Assistant receive Bluetooth?
+      options:
+        - Adapter in or on the Home Assistant computer
+        - Bluetooth proxy
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Attach the file from "Download diagnostics" in the menu of the probe or station under
+        Settings > Devices & services > Outdoorchef Easy Check. Check it for private data first.

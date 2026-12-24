@@ -48,7 +48,12 @@ from .parser import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# Wait longer after each failed attempt, so that a station with a weak signal does
+# not keep the Bluetooth adapter busy.
 RECONNECT_SECONDS = 15
+MAX_RECONNECT_SECONDS = 120
+SUBSCRIBE_TIMEOUT = 20
+DISCONNECT_TIMEOUT = 10
 POLL_SECONDS = 5
 # A probe sends about once per second while the station receives it.
 CHANNEL_TIMEOUT = 30
@@ -69,6 +74,11 @@ ABSENT_SECONDS = 60
 # Commands can get lost: repeat them until the station confirms.
 COMMAND_TIMEOUT = 40
 CONFIRM_TIMEOUT = 2
+# Send a command even if the status after connecting got lost.
+STATUS_SECONDS = 10
+
+# Kinds of notifications to keep for the diagnostics.
+MAX_FRAMES = 32
 
 
 class StationCoordinator(DataUpdateCoordinator[None]):
@@ -102,11 +112,15 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         self._command_lock = asyncio.Lock()
         self._command_waiting = False
         self._confirmed = asyncio.Event()
+        self._failures = 0
+        self._task: asyncio.Task[None] | None = None
+        # Last notification of each kind, for the diagnostics.
+        self.frames: dict[str, bytes] = {}
 
     @callback
     def async_start(self) -> CALLBACK_TYPE:
         """Connect in the background until the entry is unloaded."""
-        task = self.config_entry.async_create_background_task(
+        self._task = task = self.config_entry.async_create_background_task(
             self.hass, self._run(), f"{self.name} connection"
         )
 
@@ -115,6 +129,12 @@ class StationCoordinator(DataUpdateCoordinator[None]):
             task.cancel()
 
         return stop
+
+    async def async_stop(self) -> None:
+        """Disconnect and wait for it: the station accepts one connection only."""
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.wait({self._task}, timeout=DISCONNECT_TIMEOUT + 5)
 
     async def _async_update_data(self) -> None:
         """Nothing to poll, the station sends by itself."""
@@ -174,14 +194,24 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         """Connect whenever the station is wanted."""
         while True:
             pause = POLL_SECONDS
-            if self._wanted():
-                try:
-                    if not await self._connect_and_listen():
-                        pause = RECONNECT_SECONDS
-                except (BleakError, TimeoutError) as err:
-                    _LOGGER.debug("%s: connection failed: %s", self.name, err)
-                    pause = RECONNECT_SECONDS
+            try:
+                if self._wanted() and not await self._connect_and_listen():
+                    pause = self._retry_seconds()
+            except (BleakError, TimeoutError) as err:
+                _LOGGER.debug("%s: connection failed: %r", self.name, err)
+                pause = self._retry_seconds()
+            except Exception:
+                # Otherwise the station would stay disconnected until a restart.
+                _LOGGER.exception("%s: unexpected error, trying again", self.name)
+                pause = MAX_RECONNECT_SECONDS
             await self._pause(1 if self._command_waiting else pause)
+
+    def _retry_seconds(self) -> float:
+        """Time until the next attempt, longer after each failure in a row."""
+        self._failures = min(self._failures + 1, 8)
+        return min(
+            RECONNECT_SECONDS * 2 ** (self._failures - 1), MAX_RECONNECT_SECONDS
+        )
 
     async def _pause(self, seconds: float) -> None:
         """Wait, but not longer than until something happens."""
@@ -226,12 +256,13 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         device = async_ble_device_from_address(self.hass, self.address, True)
         if device is None:
             return False
-        lost = False
+        lost = listening = False
 
         def disconnected(_: BleakClientWithServiceCache) -> None:
             nonlocal lost
             lost = True
-            self._wake.set()
+            if listening:
+                self._wake.set()
 
         client = await establish_connection(
             BleakClientWithServiceCache,
@@ -242,16 +273,25 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         released = False
         try:
             self._in_use.clear()
-            self._last_data = monotonic()
+            connected_at = self._last_data = monotonic()
             self._client = client
-            await client.start_notify(STATION_NOTIFY_UUID, self._handle_notification)
+            async with asyncio.timeout(SUBSCRIBE_TIMEOUT):
+                await client.start_notify(
+                    STATION_NOTIFY_UUID, self._handle_notification
+                )
             _LOGGER.debug("%s: connected", self.name)
             release_at = 0.0
+            listening = True
             while not lost and monotonic() - self._last_data < STATION_TIMEOUT:
                 await self._pause(POLL_SECONDS)
                 if self.connection == CONNECTION_OFF:
                     released = True
                     break
+                if (
+                    self._command_waiting
+                    and monotonic() - connected_at >= STATUS_SECONDS
+                ):
+                    self._ready.set()
                 if self.connection == CONNECTION_ALWAYS or not self._in_use:
                     continue
                 if self._command_waiting or self._needed():
@@ -260,6 +300,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
                     released = True
                     break
         finally:
+            listening = False
             self._client = None
             self._ready.clear()
             self._disconnected_at = monotonic()
@@ -272,7 +313,12 @@ class StationCoordinator(DataUpdateCoordinator[None]):
             )
             # In automatic mode it is kept until the station is gone for a while.
             self._clear(keep_voltage=self.connection == CONNECTION_AUTO)
-            await client.disconnect()
+            # An error here must not hide the cancellation when unloading.
+            try:
+                async with asyncio.timeout(DISCONNECT_TIMEOUT):
+                    await client.disconnect()
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("%s: disconnecting failed: %r", self.name, err)
         return released
 
     @callback
@@ -282,11 +328,15 @@ class StationCoordinator(DataUpdateCoordinator[None]):
     @callback
     def async_handle_data(self, data: bytes) -> None:
         """Take over one notification; write states only if something changed."""
+        kind = data[:2].hex()
+        if kind in self.frames or len(self.frames) < MAX_FRAMES:
+            self.frames[kind] = data
         if data == COMMAND_CONFIRMED:
             self._confirmed.set()
             return
         if (update := parse_station(data)) is None:
             return
+        self._failures = 0
         now = self._last_data = monotonic()
         before = (self.voltage, dict(self.readings), dict(self.targets))
         self._apply(update, now)

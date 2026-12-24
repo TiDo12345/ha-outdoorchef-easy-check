@@ -54,6 +54,7 @@ def test_wrong_length(data: bytes | None) -> None:
 
 def test_foreign_address() -> None:
     assert parser.parse("AA:BB:CC:DD:EE:00", packet()) is None
+    assert parser.parse("not-an-address", packet()) is None
 
 
 def test_station_probe_frame() -> None:
