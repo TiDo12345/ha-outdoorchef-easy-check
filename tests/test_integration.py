@@ -498,3 +498,97 @@ async def test_station_goes_silent(
     await hass.async_block_till_done()
     assert state(hass, key) == "unavailable"
     assert await hass.config_entries.async_unload(probe.entry_id)
+
+
+async def test_late_confirmation(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The late confirmation of one command does not confirm the next one."""
+    monkeypatch.setattr(station_module, "CONFIRM_TIMEOUT", 0.1)
+    monkeypatch.setattr(station_module, "COMMAND_TIMEOUT", 2)
+    client, connect, subscribed = fake_station(monkeypatch)
+    entry = add_station(hass, {"connection": "always"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    async with asyncio.timeout(5):
+        await subscribed.wait()
+    coordinator = entry.runtime_data
+    notify = client.start_notify.call_args.args[1]
+    notify(None, bytearray.fromhex(STATUS))
+
+    def confirm() -> None:
+        notify(None, bytearray.fromhex("ff00000000"))
+
+    sent = []
+
+    async def write(_: str, command: bytes, **__: object) -> None:
+        sent.append(command)
+        if len(sent) == 2:
+            confirm()  # For the first attempt; the second one is confirmed later.
+            hass.loop.call_later(0.05, confirm)
+
+    client.write_gatt_char.side_effect = write
+    first = hass.async_create_task(coordinator.async_set_target(1, 60))
+    second = hass.async_create_task(coordinator.async_set_target(2, 70))
+    async with asyncio.timeout(5):
+        await first
+        with pytest.raises(HomeAssistantError):
+            await second
+    assert coordinator.targets[1] == 60
+    assert coordinator.targets[2] is None
+
+    # After the failure, the targets are read again with a new connection.
+    async with asyncio.timeout(5):
+        while client.disconnect.await_count == 0:
+            await asyncio.sleep(0.01)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_frozen_readings(hass: HomeAssistant) -> None:
+    """Neither an unknown packet nor an old station reading is shown as current."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    entry.add_to_hass(hass)
+    key = f"{ADDRESS}_core_temperature"
+    now = dt_util.utcnow()
+    with patch(
+        "custom_components.outdoorchef_easy_check.coordinator.async_last_service_info",
+        return_value=service_info(age=10),
+    ) as last_info:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert state(hass, key) == "71.6"
+        entry.runtime_data.async_handle_station_reading(Reading(80.0, 90.0, 100))
+        entry.runtime_data.async_handle_station_reading(None)
+        async_fire_time_changed(hass, now + timedelta(seconds=31))
+        await hass.async_block_till_done()
+        assert state(hass, key) == "80.0"  # Newer than the last direct packet.
+        last_info.return_value = service_info()
+        async_fire_time_changed(hass, now + timedelta(seconds=62))
+        await hass.async_block_till_done()
+        assert state(hass, key) == "71.6"
+        last_info.return_value = service_info(b"\x01")
+        async_fire_time_changed(hass, now + timedelta(seconds=93))
+        await hass.async_block_till_done()
+        assert state(hass, key) == "unavailable"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_diagnostics_of_unknown_probe(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The address of a probe that was not added is hidden as well."""
+    fake_station(monkeypatch)
+    entry = add_station(hass, {"connection": "off"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entry.runtime_data.async_handle_data(bytes.fromhex("0009ffeeddccbbaa"))
+    path = "custom_components.outdoorchef_easy_check.diagnostics."
+    with (
+        patch(path + "async_discovered_service_info", return_value=[service_info()]),
+        patch(path + "async_last_service_info", return_value=service_info()),
+    ):
+        result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["last_notifications"] == ["0009000000000000"]
+    assert result["name"] is None
+    assert await hass.config_entries.async_unload(entry.entry_id)

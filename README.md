@@ -31,11 +31,13 @@ the probes are.
   under **Connection** on the station's device:
   - **Automatic** (default): Home Assistant connects only while a probe outside the charger is not
     received directly. Otherwise it only looks in for a few seconds every ten minutes.
+    A channel in use without an assigned probe counts as not received directly.
   - **Always**: stays connected, the app cannot use the station.
   - **Off**: never connects, for example to use the app with probes out of direct range.
 - Each probe has a **target temperature** (0 °C or 32 °F = none). It is stored in the station and shared with the
   app. Changing it needs a probe outside the charger and the app closed. Changes made in the app appear
-  the next time Home Assistant connects.
+  the next time Home Assistant connects. Until then, it keeps showing the last known target: in automatic
+  mode usually for up to ten minutes, longer while the app is connected or the connection is off.
 - Home Assistant's own **Probe Plus** integration discovers the station too, but shows only two of the
   four probes. Use one of the two integrations, not both.
 

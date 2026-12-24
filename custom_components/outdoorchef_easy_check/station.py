@@ -111,6 +111,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         self._client: BleakClientWithServiceCache | None = None
         self._command_lock = asyncio.Lock()
         self._command_waiting = False
+        self._reread = False
         self._confirmed = asyncio.Event()
         self._failures = 0
         self._task: asyncio.Task[None] | None = None
@@ -160,11 +161,18 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         async with self._command_lock:
             self._command_waiting = True
             self._wake.set()
+            repeated = False
             try:
                 async with asyncio.timeout(COMMAND_TIMEOUT):
                     while not await self._send(target_command(channel, target)):
-                        pass
+                        repeated = True
+                if repeated:
+                    # A late confirmation must not count for the next command.
+                    await asyncio.sleep(CONFIRM_TIMEOUT)
             except TimeoutError as err:
+                # Perhaps only the confirmation got lost: read the targets again.
+                self._reread = True
+                self._wake.set()
                 raise HomeAssistantError(
                     translation_domain=DOMAIN, translation_key="station_unreachable"
                 ) from err
@@ -252,10 +260,11 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         return probe is not None and probe.received_directly(DIRECT_TIMEOUT)
 
     async def _connect_and_listen(self) -> bool:
-        """Listen until the connection ends; True if it was ended on purpose."""
+        """Listen until the connection ends; False if it failed or was lost."""
         device = async_ble_device_from_address(self.hass, self.address, True)
         if device is None:
-            return False
+            # Switched off, or in use by the app. This is not a failure.
+            return True
         lost = listening = False
 
         def disconnected(_: BleakClientWithServiceCache) -> None:
@@ -273,6 +282,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         released = False
         try:
             self._in_use.clear()
+            self._reread = False
             connected_at = self._last_data = monotonic()
             self._client = client
             async with asyncio.timeout(SUBSCRIBE_TIMEOUT):
@@ -282,7 +292,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
             _LOGGER.debug("%s: connected", self.name)
             release_at = 0.0
             listening = True
-            while not lost and monotonic() - self._last_data < STATION_TIMEOUT:
+            while not (lost or self._reread) and monotonic() - self._last_data < STATION_TIMEOUT:
                 await self._pause(POLL_SECONDS)
                 if self.connection == CONNECTION_OFF:
                     released = True
