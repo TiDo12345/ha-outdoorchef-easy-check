@@ -1,0 +1,26 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "description": "Set up {name}?"
+      }
+    },
+    "abort": {
+      "already_configured": "The probe is already set up or being set up.",
+      "already_in_progress": "The probe is already set up or being set up.",
+      "not_supported": "This is not an Easy Check probe.",
+      "discovery_only": "Take the probe out of the charger. Home Assistant then discovers it."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "core_temperature": {
+        "name": "Core temperature"
+      },
+      "ambient_temperature": {
+        "name": "Ambient temperature"
+      }
+    }
+  }
+}

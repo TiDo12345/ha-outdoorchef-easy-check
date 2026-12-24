@@ -1,0 +1,26 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "description": "{name} einrichten?"
+      }
+    },
+    "abort": {
+      "already_configured": "Der Fühler ist bereits eingerichtet oder wird gerade eingerichtet.",
+      "already_in_progress": "Der Fühler ist bereits eingerichtet oder wird gerade eingerichtet.",
+      "not_supported": "Das ist kein Easy-Check-Fühler.",
+      "discovery_only": "Fühler aus der Ladestation nehmen. Home Assistant entdeckt ihn dann selbst."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "core_temperature": {
+        "name": "Kerntemperatur"
+      },
+      "ambient_temperature": {
+        "name": "Garraumtemperatur"
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "domain": "outdoorchef_easy_check",
+  "name": "Outdoorchef Easy Check",
+  "bluetooth": [
+    {
+      "connectable": false,
+      "service_data_uuid": "0000ae65-0000-1000-8000-00805f9b34fb"
+    }
+  ],
+  "codeowners": ["@TiDo12345"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/TiDo12345/ha-outdoorchef-easy-check",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/TiDo12345/ha-outdoorchef-easy-check/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

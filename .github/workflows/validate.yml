@@ -1,0 +1,44 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: home-assistant/actions/hassfest@master
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install pytest-homeassistant-custom-component
+      - name: Install the requirements of Home Assistant's Bluetooth integration
+        run: |
+          python - <<'PY' > bluetooth-requirements.txt
+          import json, pathlib, homeassistant.components as c
+          for name in ("bluetooth", "usb"):
+              manifest = pathlib.Path(c.__path__[0], name, "manifest.json")
+              print(*json.loads(manifest.read_text())["requirements"], sep="\n")
+          PY
+          pip install -r bluetooth-requirements.txt
+      - run: pytest

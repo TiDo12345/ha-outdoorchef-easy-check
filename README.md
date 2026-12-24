@@ -1,0 +1,64 @@
+# Outdoorchef Easy Check for Home Assistant
+
+Unofficial Home Assistant integration for the wireless **Outdoorchef Easy Check** meat probes.
+It listens to the Bluetooth advertisements the probes send. No cloud, no app and no pairing needed.
+
+> **Beta.** The data format is undocumented and was derived from the four probes of one Easy Check
+> Quadro set. Temperatures below 0 °C and error codes are untested. Do not rely on it for food safety.
+
+## Sensors per probe
+
+| Sensor | Unit |
+|---|---|
+| Core temperature | °C (Home Assistant converts to °F if configured) |
+| Ambient temperature | °C |
+| Battery | % |
+
+## Requirements
+
+- Home Assistant 2026.10 or newer
+- A Bluetooth adapter [supported by Home Assistant](https://www.home-assistant.io/integrations/bluetooth/)
+  within range of the probes. Bluetooth proxies should work too, but are untested.
+
+## Installation
+
+1. In HACS, open the menu at the top right and choose **Custom repositories**.
+2. Add `https://github.com/TiDo12345/ha-outdoorchef-easy-check` with type **Integration**.
+3. Download **Outdoorchef Easy Check** and restart Home Assistant.
+4. Take the probes out of the charger. They appear as discovered under
+   **Settings > Devices & services**. Add each one there.
+
+Without HACS, copy `custom_components/outdoorchef_easy_check` into the `custom_components` folder of
+your configuration and restart.
+
+A probe is named after the last four digits of its Bluetooth address. You can rename it in Home Assistant.
+
+## Supported models
+
+| Model | Status |
+|---|---|
+| Easy Check Quadro | Works |
+| Other Easy Check models | Untested, feedback welcome |
+| Gourmet Check | Not supported, uses a different format |
+
+If your probe is not discovered or shows wrong values, please open an issue with the service data for
+UUID `0xAE65` from **Settings > Devices & services > Bluetooth > Advertisement monitor**. The last
+six bytes are the Bluetooth address of your probe, replace them if you do not want to share it.
+
+## Data format
+
+Service data for UUID `0xAE65`, 16 bytes:
+
+| Byte | Content |
+|---|---|
+| 0–3 | `10 0c 03 e1` in all packets seen so far, meaning unknown |
+| 4–5 | Core temperature in 0.1 °C, little endian |
+| 6 | `aa` in all packets seen so far, meaning unknown |
+| 7 | Battery in percent |
+| 8–9 | Ambient temperature in 0.1 °C, little endian |
+| 10–15 | Bluetooth address of the probe, reversed |
+
+## Disclaimer
+
+This is a private project. It is not affiliated with or endorsed by Outdoorchef. Product names belong
+to their owners.
