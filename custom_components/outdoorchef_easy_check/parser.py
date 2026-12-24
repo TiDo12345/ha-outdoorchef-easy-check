@@ -14,14 +14,22 @@ Probe: service data for UUID 0xAE65, 16 bytes:
 Station: notifications of characteristic 0xFF01, numbers little endian:
 
   00 00  one probe, 9 bytes: channel, battery %, core, ambient, signal strength
-  00 01  station, 8 bytes: battery in mV, one byte per channel (meaning assumed)
+  00 01  station, 8 bytes: battery in mV, one byte per channel (1 = probe in use,
+         0 = in the charger)
   00 05  after connecting, 41 bytes: battery in mV, unknown byte, then 9 bytes per
-         channel: 01, battery %, core, ambient, target (ffff = none), unknown byte
+         channel: in use, battery %, core, ambient, target (ffff = none), unknown byte
+
+Commands to characteristic 0xFF02, each confirmed with ff 00 00 00 00:
+
+  01 03  set a target: channel, temperature in 0.1 °C
+  02 03  remove a target: channel
 """
 
 from dataclasses import dataclass, field
 
 LENGTH = 16
+NO_TARGET = b"\xff\xff"
+COMMAND_CONFIRMED = b"\xff\x00\x00\x00\x00"
 
 # Anything outside is an error code or an unknown packet, not a reading.
 # The manual states up to 100 °C for the core and 700 °C for the probe head.
@@ -47,6 +55,8 @@ class StationUpdate:
 
     voltage: float | None = None
     readings: dict[int, Reading] = field(default_factory=dict)
+    in_use: dict[int, bool] = field(default_factory=dict)
+    targets: dict[int, float | None] = field(default_factory=dict)
 
 
 def _temperature(raw: bytes, valid: tuple[float, float]) -> float | None:
@@ -78,8 +88,30 @@ def parse_station(data: bytes) -> StationUpdate | None:
             readings={data[2]: _reading(data[3], data[4:6], data[6:8])}
         )
     if len(data) == 8 and data[:2] == b"\x00\x01":
-        return StationUpdate(voltage=int.from_bytes(data[2:4], "little") / 1000)
+        return StationUpdate(
+            voltage=int.from_bytes(data[2:4], "little") / 1000,
+            in_use={channel: data[3 + channel] == 1 for channel in range(1, 5)},
+        )
+    if len(data) == 41 and data[:2] == b"\x00\x05":
+        blocks = {channel: data[9 * channel - 4 :] for channel in range(1, 5)}
+        return StationUpdate(
+            voltage=int.from_bytes(data[2:4], "little") / 1000,
+            in_use={channel: block[0] == 1 for channel, block in blocks.items()},
+            targets={
+                channel: None
+                if block[6:8] == NO_TARGET
+                else int.from_bytes(block[6:8], "little") / 10
+                for channel, block in blocks.items()
+            },
+        )
     return None
+
+
+def target_command(channel: int, target: float | None) -> bytes:
+    """Command that sets the target temperature of a channel, or removes it."""
+    if target is None:
+        return bytes((2, 3, channel))
+    return bytes((1, 3, channel)) + round(target * 10).to_bytes(2, "little")
 
 
 def station_battery(voltage: float) -> int:

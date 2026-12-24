@@ -6,7 +6,7 @@
         "description": "{name} einrichten?"
       },
       "station": {
-        "description": "{name} einrichten? Wähle zu jeder Nummer auf der Station den passenden Fühler. Dessen Sensoren bekommen ihre Werte dann auch über die Station. Kanäle ohne Fühler erhalten eigene Sensoren. Solange Home Assistant verbunden ist, kann die Hersteller-App die Station nicht nutzen.",
+        "description": "{name} einrichten? Wähle zu jeder Nummer auf der Station den passenden Fühler. Dessen Sensoren bekommen ihre Werte dann auch über die Station. Kanäle ohne Fühler erhalten eigene Sensoren. Home Assistant verbindet sich normalerweise nur, wenn ein Fühler nicht direkt empfangen wird. Nur dann ist die Station für die Hersteller-App belegt.",
         "data": {
           "channel_1": "Fühler auf Kanal 1",
           "channel_2": "Fühler auf Kanal 2",
@@ -42,6 +42,24 @@
       "channel_battery": {
         "name": "Fühler {channel} Batterie"
       }
+    },
+    "number": {
+      "target_temperature": {
+        "name": "{probe} Zieltemperatur"
+      },
+      "channel_target_temperature": {
+        "name": "Fühler {channel} Zieltemperatur"
+      }
+    },
+    "select": {
+      "connection": {
+        "name": "Verbindung",
+        "state": {
+          "auto": "Automatisch",
+          "always": "Dauerhaft",
+          "off": "Aus (App)"
+        }
+      }
     }
   },
   "options": {
@@ -58,6 +76,14 @@
     },
     "error": {
       "duplicate_probe": "Ein Fühler kann nur einem Kanal zugeordnet sein."
+    }
+  },
+  "exceptions": {
+    "connection_off": {
+      "message": "Die Verbindung zur Station ist ausgeschaltet."
+    },
+    "station_unreachable": {
+      "message": "Die Station ist nicht erreichbar oder hat das Ziel nicht bestätigt. Es muss mindestens ein Fühler herausgenommen und die Hersteller-App geschlossen sein."
     }
   }
 }

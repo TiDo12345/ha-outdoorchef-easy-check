@@ -1,7 +1,13 @@
-"""Keeps a connection to the charging station, which relays all four probes."""
+"""Connects to the charging station, which relays all four probes.
+
+The station accepts one connection at a time, so a permanent connection locks out
+the manufacturer's app. In automatic mode the station is therefore only connected
+while a probe outside the charger is not received directly, plus a few seconds now
+and then to read which probes are in use and their target temperatures.
+"""
 
 import asyncio
-from collections.abc import Callable
+from contextlib import suppress
 import logging
 from time import monotonic
 
@@ -9,22 +15,59 @@ from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
-from homeassistant.components.bluetooth import async_ble_device_from_address
+from homeassistant.components.bluetooth import (
+    async_ble_device_from_address,
+    async_last_service_info,
+)
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import CHANNELS, DOMAIN, STATION_NOTIFY_UUID, channel_key, station_name
-from .parser import Reading, StationUpdate, parse_station
+from .const import (
+    CHANNELS,
+    CONF_CONNECTION,
+    CONNECTION_ALWAYS,
+    CONNECTION_AUTO,
+    CONNECTION_OFF,
+    DOMAIN,
+    STATION_NOTIFY_UUID,
+    STATION_WRITE_UUID,
+    channel_key,
+    station_name,
+)
+from .coordinator import EasyCheckCoordinator
+from .parser import (
+    COMMAND_CONFIRMED,
+    Reading,
+    StationUpdate,
+    parse_station,
+    target_command,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 RECONNECT_SECONDS = 15
+POLL_SECONDS = 5
 # A probe sends about once per second while the station receives it.
 CHANNEL_TIMEOUT = 30
 # The station itself reports every second. Silence means a dead connection.
 STATION_TIMEOUT = 60
+
+# Automatic mode: a probe counts as out of direct range after this time. Shorter
+# than the time after which it becomes unavailable, so there is no gap.
+DIRECT_TIMEOUT = 60
+# Stay connected for this long after all probes are received directly again.
+RELEASE_SECONDS = 60
+# Without another reason, look at the station this often.
+CHECK_SECONDS = 600
+# The station advertises while nobody is connected and a probe is in use.
+PRESENT_SECONDS = 30
+ABSENT_SECONDS = 60
+
+CONNECT_TIMEOUT = 30
+CONFIRM_TIMEOUT = 5
 
 
 class StationCoordinator(DataUpdateCoordinator[None]):
@@ -38,15 +81,26 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         super().__init__(
             hass, _LOGGER, config_entry=entry, name=station_name(self.address)
         )
+        self.connection: str = entry.options.get(CONF_CONNECTION, CONNECTION_AUTO)
         self.voltage: float | None = None
         self.readings: dict[int, Reading] = {}
+        self.targets: dict[int, float | None] = {}
         self.probes: dict[int, str] = {
             channel: address
             for channel in CHANNELS
             if (address := entry.options.get(channel_key(channel)))
         }
+        self._in_use: dict[int, bool] = {}
         self._channel_seen: dict[int, float] = {}
         self._last_data = 0.0
+        self._disconnected_at = 0.0
+        self._check_at = 0.0
+        self._wake = asyncio.Event()
+        self._ready = asyncio.Event()
+        self._client: BleakClientWithServiceCache | None = None
+        self._command_lock = asyncio.Lock()
+        self._command_waiting = False
+        self._confirmed = asyncio.Event()
 
     @callback
     def async_start(self) -> CALLBACK_TYPE:
@@ -64,41 +118,147 @@ class StationCoordinator(DataUpdateCoordinator[None]):
     async def _async_update_data(self) -> None:
         """Nothing to poll, the station sends by itself."""
 
-    async def _run(self) -> None:
-        """Connect again whenever the connection is lost."""
-        while True:
-            try:
-                await self._connect_and_listen()
-            except (BleakError, TimeoutError) as err:
-                _LOGGER.debug("%s: connection failed: %s", self.name, err)
-            await asyncio.sleep(RECONNECT_SECONDS)
+    @callback
+    def async_set_connection(self, connection: str) -> None:
+        """Change when to connect, and remember it."""
+        self.connection = connection
+        self.hass.config_entries.async_update_entry(
+            self.config_entry,
+            options={**self.config_entry.options, CONF_CONNECTION: connection},
+        )
+        self._check_at = 0.0
+        self._wake.set()
+        self.async_update_listeners()
 
-    async def _connect_and_listen(self) -> None:
-        """Stay connected until the station leaves or goes silent."""
+    async def async_set_target(self, channel: int, target: float | None) -> None:
+        """Store a target temperature in the station; None removes it."""
+        if self.connection == CONNECTION_OFF:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="connection_off"
+            )
+        async with self._command_lock:
+            self._command_waiting = True
+            self._wake.set()
+            try:
+                async with asyncio.timeout(CONNECT_TIMEOUT):
+                    await self._ready.wait()
+                if (client := self._client) is None:
+                    raise BleakError("disconnected")
+                self._confirmed.clear()
+                await client.write_gatt_char(
+                    STATION_WRITE_UUID, target_command(channel, target), response=False
+                )
+                async with asyncio.timeout(CONFIRM_TIMEOUT):
+                    await self._confirmed.wait()
+            except (BleakError, TimeoutError) as err:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="station_unreachable"
+                ) from err
+            finally:
+                self._command_waiting = False
+        self.targets[channel] = target
+        self.async_update_listeners()
+
+    async def _run(self) -> None:
+        """Connect whenever the station is wanted."""
+        while True:
+            pause = POLL_SECONDS
+            if self._wanted():
+                try:
+                    if not await self._connect_and_listen():
+                        pause = RECONNECT_SECONDS
+                except (BleakError, TimeoutError) as err:
+                    _LOGGER.debug("%s: connection failed: %s", self.name, err)
+                    pause = RECONNECT_SECONDS
+            await self._pause(pause)
+
+    async def _pause(self, seconds: float) -> None:
+        """Wait, but not longer than until something happens."""
+        with suppress(TimeoutError):
+            async with asyncio.timeout(seconds):
+                await self._wake.wait()
+        self._wake.clear()
+
+    @callback
+    def _wanted(self) -> bool:
+        """Decide whether to connect now."""
+        now = monotonic()
+        info = async_last_service_info(self.hass, self.address, connectable=True)
+        advertised = info.time if info else 0.0
+        if now - max(advertised, self._disconnected_at) > ABSENT_SECONDS:
+            # Switched off, or in use by the app: look again once it is back.
+            self._check_at = 0.0
+            if self.voltage is not None:
+                self.voltage = None
+                self.async_update_listeners()
+        if self.connection != CONNECTION_AUTO:
+            return self.connection == CONNECTION_ALWAYS
+        return now - advertised < PRESENT_SECONDS and (
+            self._command_waiting or now >= self._check_at or self._needed()
+        )
+
+    @callback
+    def _needed(self) -> bool:
+        """Whether a probe in use is only received through the station."""
+        return any(
+            in_use and not self._received_directly(channel)
+            for channel, in_use in self._in_use.items()
+        )
+
+    @callback
+    def _received_directly(self, channel: int) -> bool:
+        probe = self._probe(channel)
+        return probe is not None and probe.received_directly(DIRECT_TIMEOUT)
+
+    async def _connect_and_listen(self) -> bool:
+        """Listen until the connection ends; True if it was ended on purpose."""
         device = async_ble_device_from_address(self.hass, self.address, True)
         if device is None:
-            return
-        disconnected = asyncio.Event()
+            return False
+        lost = False
+
+        def disconnected(_: BleakClientWithServiceCache) -> None:
+            nonlocal lost
+            lost = True
+            self._wake.set()
+
         client = await establish_connection(
             BleakClientWithServiceCache,
             device,
             self.name,
-            disconnected_callback=lambda _: disconnected.set(),
+            disconnected_callback=disconnected,
         )
+        released = False
         try:
+            self._in_use.clear()
             self._last_data = monotonic()
+            self._client = client
             await client.start_notify(STATION_NOTIFY_UUID, self._handle_notification)
             _LOGGER.debug("%s: connected", self.name)
-            while monotonic() - self._last_data < STATION_TIMEOUT:
-                try:
-                    async with asyncio.timeout(CHANNEL_TIMEOUT):
-                        await disconnected.wait()
+            release_at = 0.0
+            while not lost and monotonic() - self._last_data < STATION_TIMEOUT:
+                await self._pause(POLL_SECONDS)
+                if self.connection == CONNECTION_OFF:
+                    released = True
                     break
-                except TimeoutError:
+                if self.connection == CONNECTION_ALWAYS or not self._in_use:
                     continue
+                if self._command_waiting or self._needed():
+                    release_at = monotonic() + RELEASE_SECONDS
+                elif monotonic() >= release_at:
+                    released = True
+                    break
         finally:
-            self._clear()
+            self._client = None
+            self._ready.clear()
+            self._disconnected_at = monotonic()
+            if released:
+                self._check_at = self._disconnected_at + CHECK_SECONDS
+            else:
+                self._check_at = 0.0
+            self._clear(keep_voltage=released and self.connection == CONNECTION_AUTO)
             await client.disconnect()
+        return released
 
     @callback
     def _handle_notification(self, _: BleakGATTCharacteristic, data: bytearray) -> None:
@@ -107,18 +267,26 @@ class StationCoordinator(DataUpdateCoordinator[None]):
     @callback
     def async_handle_data(self, data: bytes) -> None:
         """Take over one notification; write states only if something changed."""
+        if data == COMMAND_CONFIRMED:
+            self._confirmed.set()
+            return
         if (update := parse_station(data)) is None:
             return
         now = self._last_data = monotonic()
-        before = (self.voltage, dict(self.readings))
+        before = (self.voltage, dict(self.readings), dict(self.targets))
         self._apply(update, now)
-        if (self.voltage, self.readings) != before:
+        if (self.voltage, self.readings, self.targets) != before:
             self.async_update_listeners()
 
     @callback
     def _apply(self, update: StationUpdate, now: float) -> None:
         if update.voltage is not None:
             self.voltage = update.voltage
+        self._in_use.update(update.in_use)
+        if update.targets:
+            # Sent once after connecting; only now commands make sense.
+            self.targets.update(update.targets)
+            self._ready.set()
         for channel, reading in update.readings.items():
             self._channel_seen[channel] = now
             if self.readings.get(channel) != reading:
@@ -135,23 +303,28 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         self._pass_on(channel, None)
 
     @callback
-    def _clear(self) -> None:
-        """Forget everything when the connection is gone."""
-        self.voltage = None
+    def _clear(self, keep_voltage: bool) -> None:
+        """Forget the readings when the connection is gone."""
+        if not keep_voltage:
+            self.voltage = None
         for channel in list(self.readings):
             self._drop(channel)
         self.async_update_listeners()
 
     @callback
-    def _pass_on(self, channel: int, reading: Reading | None) -> None:
-        """Give the reading to the probe assigned to this channel."""
+    def _probe(self, channel: int) -> EasyCheckCoordinator | None:
+        """The probe assigned to this channel, if it is set up."""
         if (address := self.probes.get(channel)) is None:
-            return
+            return None
         entry = self.hass.config_entries.async_entry_for_domain_unique_id(
             DOMAIN, address
         )
-        if entry is not None and entry.state is ConfigEntryState.LOADED:
-            handler: Callable[[Reading | None], None] = (
-                entry.runtime_data.async_handle_station_reading
-            )
-            handler(reading)
+        if entry is None or entry.state is not ConfigEntryState.LOADED:
+            return None
+        return entry.runtime_data
+
+    @callback
+    def _pass_on(self, channel: int, reading: Reading | None) -> None:
+        """Give the reading to the probe assigned to this channel."""
+        if (probe := self._probe(channel)) is not None:
+            probe.async_handle_station_reading(reading)

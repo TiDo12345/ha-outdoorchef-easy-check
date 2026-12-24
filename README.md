@@ -27,8 +27,15 @@ the probes are.
 - A channel without an assigned probe gets its own three sensors on the station's device.
 - The station also reports its battery voltage and a rough battery level in steps (100, 74, 49, 0 %).
 - With all probes in the charger, the station switches its Bluetooth off and becomes unavailable.
-- The station accepts one connection at a time. While Home Assistant is connected, the manufacturer's
-  app cannot use it. Disable the station's entry in Home Assistant to use the app.
+- The station accepts one connection at a time: either Home Assistant or the manufacturer's app. Choose
+  under **Connection** on the station's device:
+  - **Automatic** (default): Home Assistant connects only while a probe outside the charger is not
+    received directly. Otherwise it only looks in for a few seconds every ten minutes.
+  - **Always**: stays connected, the app cannot use the station.
+  - **Off**: never connects, for example to use the app with probes out of direct range.
+- Each probe has a **target temperature** (0 = none). It is stored in the station and shared with the
+  app. Changing it needs a probe outside the charger and the app closed. Changes made in the app appear
+  the next time Home Assistant connects.
 - Home Assistant's own **Probe Plus** integration discovers the station too, but shows only two of the
   four probes. Use one of the two integrations, not both.
 
@@ -87,8 +94,11 @@ Notifications of characteristic `0xFF01`, numbers little endian:
 | Start | Length | Content |
 |---|---|---|
 | `00 00` | 9 | Channel, battery in percent, core and ambient temperature in 0.1 °C, signal strength |
-| `00 01` | 8 | Station battery in mV, then one byte per channel (meaning assumed) |
-| `00 05` | 41 | Sent once after connecting, not used by this integration |
+| `00 01` | 8 | Station battery in mV, then one byte per channel (1 = in use, 0 = in the charger) |
+| `00 05` | 41 | Sent once after connecting: battery in mV, unknown byte, then per channel: in use, battery, core, ambient, target (`ffff` = none), unknown byte |
+
+Commands to characteristic `0xFF02`, confirmed with `ff 00 00 00 00`: `01 03`, channel, target in 0.1 °C
+sets a target, `02 03`, channel removes it.
 
 ## Credits
 

@@ -6,7 +6,7 @@
         "description": "Set up {name}?"
       },
       "station": {
-        "description": "Set up {name}? Select the matching probe for each number on the station. Its sensors then also get their values through the station. Channels without a probe get their own sensors. While Home Assistant is connected, the manufacturer's app cannot use the station.",
+        "description": "Set up {name}? Select the matching probe for each number on the station. Its sensors then also get their values through the station. Channels without a probe get their own sensors. Home Assistant normally connects only while a probe is not received directly. Only then the manufacturer's app cannot use the station.",
         "data": {
           "channel_1": "Probe on channel 1",
           "channel_2": "Probe on channel 2",
@@ -42,6 +42,24 @@
       "channel_battery": {
         "name": "Probe {channel} battery"
       }
+    },
+    "number": {
+      "target_temperature": {
+        "name": "{probe} target temperature"
+      },
+      "channel_target_temperature": {
+        "name": "Probe {channel} target temperature"
+      }
+    },
+    "select": {
+      "connection": {
+        "name": "Connection",
+        "state": {
+          "auto": "Automatic",
+          "always": "Always",
+          "off": "Off (app)"
+        }
+      }
     }
   },
   "options": {
@@ -58,6 +76,14 @@
     },
     "error": {
       "duplicate_probe": "A probe can only be assigned to one channel."
+    }
+  },
+  "exceptions": {
+    "connection_off": {
+      "message": "The connection to the station is switched off."
+    },
+    "station_unreachable": {
+      "message": "The station cannot be reached or did not confirm the target. At least one probe must be out of the charger and the manufacturer's app closed."
     }
   }
 }

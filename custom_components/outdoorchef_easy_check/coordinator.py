@@ -48,9 +48,14 @@ class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
         """Available if received directly or through the station."""
         if self._via_station:
             return True
+        return self.received_directly(PROBE_TIMEOUT)
+
+    @callback
+    def received_directly(self, seconds: float) -> bool:
+        """Whether the probe itself was received within this time."""
         # Unchanged packets do not trigger an event, but they update this time.
         info = async_last_service_info(self.hass, self.address, connectable=False)
-        return info is not None and monotonic() - info.time < PROBE_TIMEOUT
+        return info is not None and monotonic() - info.time < seconds
 
     @callback
     def _async_start(self) -> None:

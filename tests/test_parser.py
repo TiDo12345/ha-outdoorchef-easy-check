@@ -66,10 +66,32 @@ def test_station_battery_frame() -> None:
     update = parser.parse_station(bytes.fromhex("0001980f01010101"))
     assert update.voltage == 3.992
     assert update.readings == {}
+    assert update.in_use == {1: True, 2: True, 3: True, 4: True}
+
+
+def test_station_status_frame() -> None:
+    update = parser.parse_station(
+        bytes.fromhex(
+            "0005940f00"
+            "006600000000ffff00"
+            "006400000000ffff00"
+            "0164e500f000580200"
+            "006500000000ffff00"
+        )
+    )
+    assert update.voltage == 3.988
+    assert update.readings == {}
+    assert update.in_use == {1: False, 2: False, 3: True, 4: False}
+    assert update.targets == {1: None, 2: None, 3: 60.0, 4: None}
+
+
+def test_target_command() -> None:
+    assert parser.target_command(3, 60.0).hex() == "0103035802"
+    assert parser.target_command(3, None).hex() == "020303"
 
 
 @pytest.mark.parametrize(
-    "data", ["", "0000", "00000064cc028403c9", "00000564cc028403c9", "0005" + "00" * 39]
+    "data", ["", "0000", "00000064cc028403c9", "00000564cc028403c9", "0005" + "00" * 38]
 )
 def test_station_other_frames(data: str) -> None:
     assert parser.parse_station(bytes.fromhex(data)) is None

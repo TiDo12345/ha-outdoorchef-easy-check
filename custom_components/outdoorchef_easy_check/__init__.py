@@ -8,7 +8,7 @@ from .const import CONF_STATION
 from .coordinator import EasyCheckCoordinator
 from .station import StationCoordinator
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.NUMBER, Platform.SELECT, Platform.SENSOR]
 
 
 async def async_setup_entry(

@@ -14,6 +14,7 @@ from habluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -119,7 +120,7 @@ def station_info() -> BluetoothServiceInfoBleak:
         device=BLEDevice(STATION, "FM2301+", {}),
         advertisement=None,
         connectable=True,
-        time=0,
+        time=monotonic(),
         tx_power=None,
     )
 
@@ -129,6 +130,29 @@ def state(hass: HomeAssistant, unique_id: str) -> str:
     entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, unique_id)
     assert entity_id is not None, unique_id
     return hass.states.get(entity_id).state
+
+
+STATUS = "0005940f00016400000000ffff00006400000000ffff00006400000000ffff00006400000000ffff00"
+
+
+def fake_station(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[AsyncMock, AsyncMock, asyncio.Event]:
+    """Replace the Bluetooth connection to the station."""
+    client = AsyncMock()
+    connect = AsyncMock(return_value=client)
+    subscribed = asyncio.Event()
+    client.start_notify.side_effect = lambda *_: subscribed.set()
+    monkeypatch.setattr(station_module, "establish_connection", connect)
+    monkeypatch.setattr(
+        station_module,
+        "async_ble_device_from_address",
+        lambda *_: BLEDevice(STATION, "FM2301+", {}),
+    )
+    monkeypatch.setattr(
+        station_module, "async_last_service_info", lambda *_, **__: station_info()
+    )
+    return client, connect, subscribed
 
 
 async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,16 +165,7 @@ async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> 
     await hass.async_block_till_done()
     assert state(hass, f"{ADDRESS}_core_temperature") == "unavailable"
 
-    client = AsyncMock()
-    connect = AsyncMock(return_value=client)
-    monkeypatch.setattr(station_module, "establish_connection", connect)
-    monkeypatch.setattr(
-        station_module,
-        "async_ble_device_from_address",
-        lambda *_: BLEDevice(STATION, "FM2301+", {}),
-    )
-    subscribed = asyncio.Event()
-    client.start_notify.side_effect = lambda *_: subscribed.set()
+    client, connect, subscribed = fake_station(monkeypatch)
 
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=station_info()
@@ -237,4 +252,89 @@ async def test_silent_probe(hass: HomeAssistant) -> None:
             async_fire_time_changed(hass, now + timedelta(seconds=31 * step))
             await hass.async_block_till_done()
             assert state(hass, key) == expected
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_target_and_connection(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Set a target, release the station for the app, switch the connection off."""
+    monkeypatch.setattr(station_module, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(station_module, "RELEASE_SECONDS", 0)
+    client, connect, subscribed = fake_station(monkeypatch)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=STATION,
+        title="Station",
+        data={"address": STATION, "station": True},
+        options={"channel_1": ADDRESS},
+    )
+    probe = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    probe.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(probe.entry_id)
+    await hass.async_block_till_done()
+    entry.add_to_hass(hass)
+    if entry.state is ConfigEntryState.NOT_LOADED:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    async with asyncio.timeout(5):
+        await subscribed.wait()
+    notify = client.start_notify.call_args.args[1]
+    notify(None, bytearray.fromhex(STATUS))
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    number = registry.async_get_entity_id(
+        "number", DOMAIN, f"{STATION}_1_target_temperature"
+    )
+    select = registry.async_get_entity_id("select", DOMAIN, f"{STATION}_connection")
+    assert float(hass.states.get(number).state) == 0
+    assert hass.states.get(select).state == "auto"
+
+    async def confirm(*_: object, **__: object) -> None:
+        notify(None, bytearray.fromhex("ff00000000"))
+
+    client.write_gatt_char.side_effect = confirm
+    for value, command in ((60, "0103015802"), (0, "020301")):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": number, "value": value}, blocking=True
+        )
+        assert client.write_gatt_char.call_args.args[1].hex() == command
+        assert float(hass.states.get(number).state) == value
+
+    # The probe is not received directly, so the station stays connected.
+    await asyncio.sleep(0.05)
+    assert client.disconnect.await_count == 0
+
+    # Once it is received directly, the station is released and left alone.
+    monkeypatch.setattr(
+        type(probe.runtime_data), "received_directly", lambda *_: True
+    )
+    async with asyncio.timeout(5):
+        while client.disconnect.await_count == 0:
+            await asyncio.sleep(0.01)
+    connections = connect.await_count
+    await asyncio.sleep(0.05)
+    assert connect.await_count == connections
+    assert state(hass, f"{STATION}_battery") == "100"
+
+    # Out of direct range again: connect. Switched off: disconnect at once.
+    monkeypatch.setattr(
+        type(probe.runtime_data), "received_directly", lambda *_: False
+    )
+    async with asyncio.timeout(5):
+        while connect.await_count == connections:
+            await asyncio.sleep(0.01)
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": select, "option": "off"}, blocking=True
+    )
+    async with asyncio.timeout(5):
+        while client.disconnect.await_count < 2:
+            await asyncio.sleep(0.01)
+    assert entry.options == {"channel_1": ADDRESS, "connection": "off"}
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": number, "value": 50}, blocking=True
+        )
     assert await hass.config_entries.async_unload(entry.entry_id)

@@ -21,6 +21,7 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CHANNELS,
+    CONF_CONNECTION,
     CONF_STATION,
     DOMAIN,
     SERVICE_DATA_UUID,
@@ -142,7 +143,12 @@ class StationOptionsFlow(OptionsFlowWithReload):
         """Show and save the assignment."""
         errors: dict[str, str] = {}
         if user_input is not None and not (errors := _errors(user_input)):
-            return self.async_create_entry(data=user_input)
+            kept = {
+                key: value
+                for key, value in self.config_entry.options.items()
+                if key == CONF_CONNECTION
+            }
+            return self.async_create_entry(data={**kept, **user_input})
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(

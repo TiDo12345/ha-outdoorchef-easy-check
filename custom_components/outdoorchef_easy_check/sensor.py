@@ -23,10 +23,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CHANNELS, DOMAIN, probe_name, station_name
+from .const import CHANNELS, DOMAIN, probe_name
 from .coordinator import EasyCheckCoordinator
+from .entity import StationEntity
 from .parser import Reading, station_battery
 from .station import StationCoordinator
 
@@ -143,24 +143,7 @@ class EasyCheckSensor(
         return None if reading is None else self.entity_description.value_fn(reading)
 
 
-class StationEntity(CoordinatorEntity[StationCoordinator], SensorEntity):
-    """Common part of all sensors on the station's device."""
-
-    _attr_has_entity_name = True
-
-    def __init__(self, coordinator: StationCoordinator, key: str) -> None:
-        """Attach the sensor to the station's device."""
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.address}_{key}"
-        self._attr_device_info = DeviceInfo(
-            connections={(CONNECTION_BLUETOOTH, coordinator.address)},
-            name=station_name(coordinator.address),
-            manufacturer="Outdoorchef",
-            model="Easy Check Station",
-        )
-
-
-class StationSensor(StationEntity):
+class StationSensor(StationEntity, SensorEntity):
     """Battery of the station."""
 
     def __init__(
@@ -172,7 +155,7 @@ class StationSensor(StationEntity):
 
     @property
     def available(self) -> bool:
-        """Available while the station is connected."""
+        """Available while the station is connected or nearby."""
         return self.coordinator.voltage is not None
 
     @property
@@ -184,7 +167,7 @@ class StationSensor(StationEntity):
         return station_battery(voltage)
 
 
-class ChannelSensor(StationEntity):
+class ChannelSensor(StationEntity, SensorEntity):
     """One value of a station channel without an assigned probe."""
 
     entity_description: EasyCheckSensorDescription
