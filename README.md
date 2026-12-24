@@ -14,6 +14,8 @@ their charging station. It works locally over Bluetooth. No cloud, no app and no
 | Ambient temperature | °C |
 | Battery | % |
 
+A probe becomes unavailable about two minutes after its last signal, for example in the charger.
+
 ## Charging station (optional)
 
 The probes work without the station. If you add the station (`FM2301+`), Home Assistant connects to it
@@ -24,6 +26,7 @@ the probes are.
   probe's own sensors then use whichever value arrived last, directly or through the station.
 - A channel without an assigned probe gets its own three sensors on the station's device.
 - The station also reports its battery voltage and a rough battery level in steps (100, 74, 49, 0 %).
+- With all probes in the charger, the station switches its Bluetooth off and becomes unavailable.
 - The station accepts one connection at a time. While Home Assistant is connected, the manufacturer's
   app cannot use it. Disable the station's entry in Home Assistant to use the app.
 - Home Assistant's own **Probe Plus** integration discovers the station too, but shows only two of the

@@ -1,6 +1,8 @@
 """Discovery, setup and unload inside Home Assistant."""
 
 import asyncio
+from datetime import timedelta
+from time import monotonic
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -13,8 +15,12 @@ from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER, ConfigEn
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.outdoorchef_easy_check import station as station_module
 from custom_components.outdoorchef_easy_check.const import DOMAIN, SERVICE_DATA_UUID
@@ -29,7 +35,9 @@ def _setup(enable_custom_integrations: None, enable_bluetooth: None) -> None:
     """Load this integration and a fake Bluetooth adapter."""
 
 
-def service_info(data: bytes = PACKET) -> BluetoothServiceInfoBleak:
+def service_info(
+    data: bytes = PACKET, age: float = 0
+) -> BluetoothServiceInfoBleak:
     """Build an advertisement."""
     return BluetoothServiceInfoBleak(
         name=ADDRESS,
@@ -42,7 +50,7 @@ def service_info(data: bytes = PACKET) -> BluetoothServiceInfoBleak:
         device=BLEDevice(ADDRESS, None, {}),
         advertisement=None,
         connectable=False,
-        time=0,
+        time=monotonic() - age,
         tx_power=None,
     )
 
@@ -205,3 +213,28 @@ async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> 
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_silent_probe(hass: HomeAssistant) -> None:
+    """A silent probe becomes unavailable and comes back with the same packet."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    entry.add_to_hass(hass)
+    key = f"{ADDRESS}_core_temperature"
+    with patch(
+        "custom_components.outdoorchef_easy_check.coordinator.async_last_service_info",
+        return_value=service_info(),
+    ) as last_info:
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert state(hass, key) == "71.6"
+        now = dt_util.utcnow()
+        for step, (age, expected) in enumerate(
+            ((60, "71.6"), (130, "unavailable"), (1, "71.6")), start=1
+        ):
+            last_info.return_value = service_info(age=age)
+            async_fire_time_changed(hass, now + timedelta(seconds=31 * step))
+            await hass.async_block_till_done()
+            assert state(hass, key) == expected
+    assert await hass.config_entries.async_unload(entry.entry_id)

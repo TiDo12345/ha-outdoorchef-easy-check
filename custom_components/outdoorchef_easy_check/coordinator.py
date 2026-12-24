@@ -4,7 +4,9 @@ If the station relays the probe, its readings are used as well. The probe then
 stays available where its own advertisements no longer arrive.
 """
 
+from datetime import datetime, timedelta
 import logging
+from time import monotonic
 
 from homeassistant.components.bluetooth import (
     BluetoothChange,
@@ -16,11 +18,17 @@ from homeassistant.components.bluetooth.passive_update_coordinator import (
     PassiveBluetoothDataUpdateCoordinator,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.event import async_track_time_interval
 
 from .const import SERVICE_DATA_UUID
 from .parser import Reading, parse
 
 _LOGGER = logging.getLogger(__name__)
+
+# A probe sends every few seconds. Home Assistant itself would keep showing the
+# last temperature for up to 20 minutes after the probe has gone silent.
+PROBE_TIMEOUT = 120
+CHECK_INTERVAL = timedelta(seconds=30)
 
 
 class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
@@ -31,13 +39,33 @@ class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
         super().__init__(hass, _LOGGER, address, BluetoothScanningMode.PASSIVE)
         self.reading: Reading | None = None
         self._via_station = False
+        self._was_available = False
         if info := async_last_service_info(hass, address, connectable=False):
             self._update_reading(info)
 
     @property
     def available(self) -> bool:
         """Available if received directly or through the station."""
-        return super().available or self._via_station
+        if self._via_station:
+            return True
+        # Unchanged packets do not trigger an event, but they update this time.
+        info = async_last_service_info(self.hass, self.address, connectable=False)
+        return info is not None and monotonic() - info.time < PROBE_TIMEOUT
+
+    @callback
+    def _async_start(self) -> None:
+        """Also check regularly whether the probe went silent or came back."""
+        super()._async_start()
+        self._was_available = self.available
+        self._on_stop.append(
+            async_track_time_interval(self.hass, self._check_available, CHECK_INTERVAL)
+        )
+
+    @callback
+    def _check_available(self, _: datetime) -> None:
+        if (available := self.available) != self._was_available:
+            self._was_available = available
+            self.async_update_listeners()
 
     @callback
     def async_handle_station_reading(self, reading: Reading | None) -> None:
