@@ -29,6 +29,7 @@ from custom_components.outdoorchef_easy_check.const import DOMAIN, SERVICE_DATA_
 from custom_components.outdoorchef_easy_check.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.outdoorchef_easy_check.parser import Reading
 
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 STATION = "11:22:33:44:55:66"
@@ -211,6 +212,10 @@ async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> 
     assert state(hass, f"{ADDRESS}_core_temperature") == "71.6"
 
     # Losing the connection clears the readings, but not the station's battery.
+    # A notification that arrives while disconnecting must not bring them back.
+    client.disconnect.side_effect = lambda: notify(
+        None, bytearray.fromhex("00000164cc028403c9")
+    )
     connect.call_args.kwargs["disconnected_callback"](client)
     async with asyncio.timeout(5):
         while client.disconnect.await_count == 0:
@@ -472,3 +477,24 @@ async def test_diagnostics(
         result = await async_get_config_entry_diagnostics(hass, probe)
     assert result["service_data"] is None
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_station_goes_silent(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reading from the station expires even if nobody clears it."""
+    probe = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    probe.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(probe.entry_id)
+    await hass.async_block_till_done()
+    key = f"{ADDRESS}_core_temperature"
+    probe.runtime_data.async_handle_station_reading(Reading(71.6, 90.0, 100))
+    await hass.async_block_till_done()
+    assert state(hass, key) == "71.6"
+    probe.runtime_data._station_seen -= 121
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=31))
+    await hass.async_block_till_done()
+    assert state(hass, key) == "unavailable"
+    assert await hass.config_entries.async_unload(probe.entry_id)

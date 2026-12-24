@@ -323,7 +323,10 @@ class StationCoordinator(DataUpdateCoordinator[None]):
 
     @callback
     def _handle_notification(self, _: BleakGATTCharacteristic, data: bytearray) -> None:
-        self.async_handle_data(bytes(data))
+        # Notifications still arrive while disconnecting. The readings have been
+        # cleared by then and must not come back.
+        if self._client is not None:
+            self.async_handle_data(bytes(data))
 
     @callback
     def async_handle_data(self, data: bytes) -> None:
