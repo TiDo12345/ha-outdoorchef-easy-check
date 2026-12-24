@@ -20,11 +20,12 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CHANNELS, probe_name, station_name
+from .const import CHANNELS, DOMAIN, probe_name, station_name
 from .coordinator import EasyCheckCoordinator
 from .parser import Reading, station_battery
 from .station import StationCoordinator
@@ -98,6 +99,13 @@ async def async_setup_entry(
         StationSensor(coordinator, d) for d in (STATION_BATTERY, STATION_VOLTAGE)
     )
     # Channels with an assigned probe update that probe's own sensors instead.
+    registry = er.async_get(hass)
+    for channel in coordinator.probes:
+        for d in SENSORS:
+            if entity_id := registry.async_get_entity_id(
+                "sensor", DOMAIN, f"{coordinator.address}_{channel}_{d.key}"
+            ):
+                registry.async_remove(entity_id)
     async_add_entities(
         ChannelSensor(coordinator, d, channel)
         for channel in CHANNELS

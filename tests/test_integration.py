@@ -200,6 +200,8 @@ async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.runtime_data.probes == {2: ADDRESS}
+    assert not registry.async_get_entity_id("sensor", DOMAIN, f"{STATION}_2_battery")
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{STATION}_1_battery")
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
