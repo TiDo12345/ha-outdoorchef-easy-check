@@ -1,7 +1,29 @@
-# Outdoorchef Easy Check for Home Assistant
+<p align="center">
+  <img alt="" src="https://raw.githubusercontent.com/TiDo12345/ha-outdoorchef-easy-check/main/custom_components/outdoorchef_easy_check/brand/icon.png" width="110">
+</p>
 
-Unofficial Home Assistant integration for the wireless **Outdoorchef Easy Check** meat probes and
-their charging station. It works locally over Bluetooth. No cloud, no app and no pairing needed.
+<h1 align="center">Outdoorchef Easy Check for Home Assistant</h1>
+
+<p align="center">
+  Unofficial Home Assistant integration for the wireless <b>Outdoorchef Easy Check</b> meat probes and
+  their charging station.<br>It works locally over Bluetooth. No cloud, no app and no pairing needed.
+</p>
+
+<p align="center">
+  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/actions/workflows/validate.yml"><img alt="Tests, hassfest and HACS" src="https://github.com/TiDo12345/ha-outdoorchef-easy-check/actions/workflows/validate.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/blob/main/custom_components/outdoorchef_easy_check/quality_scale.yaml"><img alt="Quality scale: Gold (self-assessed)" src="https://img.shields.io/badge/HA_Quality_Scale-Gold_(self--assessed)-d4af37"></a>
+  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/blob/main/.github/workflows/validate.yml"><img alt="Test coverage: at least 95 %" src="https://img.shields.io/badge/coverage-%E2%89%A595_%25-brightgreen"></a>
+  <br>
+  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/TiDo12345/ha-outdoorchef-easy-check?color=orange"></a>
+  <a href="#requirements"><img alt="Home Assistant 2026.10 or newer" src="https://img.shields.io/badge/Home_Assistant-2026.10%2B-41bdf5"></a>
+  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/tree/main/custom_components/outdoorchef_easy_check/translations"><img alt="Languages: English, German" src="https://img.shields.io/badge/languages-EN_%7C_DE-41bdf5"></a>
+  <a href="#how-the-data-is-updated"><img alt="Connection: local Bluetooth" src="https://img.shields.io/badge/connection-local_Bluetooth-0082fc"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-97ca00"></a>
+</p>
+
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=TiDo12345&repository=ha-outdoorchef-easy-check&category=integration"><img alt="Open this repository in the Marketplace" src="https://my.home-assistant.io/badges/marketplace_repository.svg"></a>
+</p>
 
 > **Beta.** The data format is undocumented and was derived from the four probes of one Easy Check
 > Quadro set. Temperatures below 0 °C and error codes are untested. Do not rely on it for food safety.
