@@ -8,7 +8,21 @@ their charging station. It works locally over Bluetooth. No cloud, no app and no
 
 ![Tile cards with core, ambient and target temperature of two probes](https://raw.githubusercontent.com/TiDo12345/ha-outdoorchef-easy-check/main/images/dashboard.png)
 
-*Example dashboard with tile cards and sample values. The integration provides the entities, you add the cards.*
+*Example dashboard with tile cards and sample values. You add the cards yourself, see
+[Dashboard example](#dashboard-example).*
+
+## With or without the charging station
+
+You can use the probes on their own. Adding the station is optional.
+
+| | Probes only | Probes and station |
+|---|---|---|
+| Core temperature, ambient temperature, probe battery | yes | yes |
+| Range | probes to Home Assistant | also through the station |
+| Target temperatures | no | yes |
+| Station battery and connection status | no | yes |
+| Bluetooth connection | none, Home Assistant only listens | one, when needed |
+| Manufacturer's app | can always be used | can be used while Home Assistant is not connected |
 
 ## Sensors per probe
 
@@ -22,8 +36,7 @@ A probe becomes unavailable about two minutes after its last signal, for example
 
 ## Charging station (optional)
 
-The probes work without the station. If you add the station (`FM2301+`), Home Assistant connects to it
-and receives all four probes through it. This helps when the station is closer to Home Assistant than
+If you add the station (`FM2301+`), Home Assistant connects to it when needed and receives all four probes through it. This helps when the station is closer to Home Assistant than
 the probes are.
 
 - Assign each station channel to a probe when adding the station, or later under **Configure**. The
@@ -82,6 +95,67 @@ A probe is named after the last four digits of its Bluetooth address. You can re
 | Charging station of the Easy Check Quadro (`FM2301+`) | Works |
 | Other Easy Check models | Untested, feedback welcome |
 | Gourmet Check | Not supported, uses a different format |
+
+## Dashboard example
+
+Add a card, choose **Manual** and paste the code. Replace `eeff` and `5566` with the digits in your own entity
+IDs. If you renamed a device or it is in an area, the IDs can differ more. You find them under
+**Settings > Devices & services > Entities**.
+
+One probe, works without the station. The card is hidden while the probe is in the charger:
+
+```yaml
+type: grid
+columns: 2
+square: false
+visibility:
+  - condition: state
+    entity: sensor.easy_check_eeff_core_temperature
+    state_not:
+      - unavailable
+      - unknown
+cards:
+  - type: tile
+    entity: sensor.easy_check_eeff_core_temperature
+    name: Core
+    color: red
+    features:
+      - type: trend-graph
+        hours_to_show: 3
+  - type: tile
+    entity: sensor.easy_check_eeff_ambient_temperature
+    name: Ambient
+    color: orange
+    features:
+      - type: trend-graph
+        hours_to_show: 3
+```
+
+Target temperature and connection, only with the station:
+
+```yaml
+type: vertical-stack
+cards:
+  - type: tile
+    entity: number.easy_check_station_5566_easy_check_eeff_target_temperature
+    name: Target
+    icon: mdi:target
+    color: green
+    features:
+      - type: numeric-input
+        style: buttons
+  - type: tile
+    entity: binary_sensor.easy_check_station_5566_connected
+    name: Station
+    color: green
+  - type: tile
+    entity: select.easy_check_station_5566_connection
+    name: Connection mode
+    icon: mdi:bluetooth-settings
+    color: blue
+    features:
+      - type: select-options
+```
 
 ## Problems and other models
 

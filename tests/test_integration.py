@@ -595,3 +595,74 @@ async def test_diagnostics_of_unknown_probe(
     assert result["last_notifications"] == ["0009000000000000"]
     assert result["name"] is None
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_probe_without_station(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Without the station, a probe has three sensors and nothing connects."""
+    _, connect, _ = fake_station(monkeypatch)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=ADDRESS,
+        title="Easy Check EEFF",
+        data={"address": ADDRESS},
+    )
+    entry.add_to_hass(hass)
+    module = "custom_components.outdoorchef_easy_check."
+    with (
+        patch(
+            module + "coordinator.async_last_service_info", return_value=service_info()
+        ),
+        patch(
+            module + "diagnostics.async_last_service_info", return_value=service_info()
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        entities = er.async_entries_for_config_entry(
+            er.async_get(hass), entry.entry_id
+        )
+        # These IDs are used in the README.
+        assert {entity.entity_id for entity in entities} == {
+            "sensor.easy_check_eeff_core_temperature",
+            "sensor.easy_check_eeff_ambient_temperature",
+            "sensor.easy_check_eeff_battery",
+        }
+        for entity in entities:
+            assert hass.states.get(entity.entity_id).state != "unavailable"
+        result = await async_get_config_entry_diagnostics(hass, entry)
+        assert result["available"]
+        assert result["service_data"].endswith("000000000000")
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert state(hass, f"{ADDRESS}_core_temperature") == "71.6"
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    assert connect.await_count == 0
+    assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
+
+
+async def test_station_entity_ids(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The entity IDs of the station used in the README exist."""
+    fake_station(monkeypatch)
+    MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=ADDRESS,
+        title="Easy Check EEFF",
+        data={"address": ADDRESS},
+    ).add_to_hass(hass)
+    entry = add_station(hass, {"channel_1": ADDRESS, "connection": "off"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    for entity_id in (
+        "number.easy_check_station_5566_easy_check_eeff_target_temperature",
+        "binary_sensor.easy_check_station_5566_connected",
+        "select.easy_check_station_5566_connection",
+    ):
+        assert hass.states.get(entity_id) is not None, entity_id
+    assert await hass.config_entries.async_unload(entry.entry_id)
