@@ -109,6 +109,8 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         self._wake = asyncio.Event()
         self._ready = asyncio.Event()
         self._client: BleakClientWithServiceCache | None = None
+        # Whether the station relays the probes right now.
+        self.connected = False
         self._command_lock = asyncio.Lock()
         self._command_waiting = False
         self._reread = False
@@ -290,9 +292,14 @@ class StationCoordinator(DataUpdateCoordinator[None]):
                     STATION_NOTIFY_UUID, self._handle_notification
                 )
             _LOGGER.debug("%s: connected", self.name)
+            self.connected = True
+            self.async_update_listeners()
             release_at = 0.0
             listening = True
-            while not (lost or self._reread) and monotonic() - self._last_data < STATION_TIMEOUT:
+            while (
+                not (lost or self._reread)
+                and monotonic() - self._last_data < STATION_TIMEOUT
+            ):
                 await self._pause(POLL_SECONDS)
                 if self.connection == CONNECTION_OFF:
                     released = True
@@ -312,6 +319,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         finally:
             listening = False
             self._client = None
+            self.connected = False
             self._ready.clear()
             self._disconnected_at = monotonic()
             if released:

@@ -130,9 +130,9 @@ def station_info() -> BluetoothServiceInfoBleak:
     )
 
 
-def state(hass: HomeAssistant, unique_id: str) -> str:
-    """State of the sensor with this unique ID."""
-    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, unique_id)
+def state(hass: HomeAssistant, unique_id: str, platform: str = "sensor") -> str:
+    """State of the entity with this unique ID."""
+    entity_id = er.async_get(hass).async_get_entity_id(platform, DOMAIN, unique_id)
     assert entity_id is not None, unique_id
     return hass.states.get(entity_id).state
 
@@ -199,6 +199,7 @@ async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> 
     assert state(hass, f"{STATION}_2_battery") == "50"
     assert state(hass, f"{STATION}_3_battery") == "unavailable"
     assert state(hass, f"{STATION}_battery") == "100"
+    assert state(hass, f"{STATION}_connected", "binary_sensor") == "on"
     assert float(state(hass, f"{STATION}_voltage")) == 3.992
     registry = er.async_get(hass)
     assert not registry.async_get_entity_id("sensor", DOMAIN, f"{STATION}_1_battery")
@@ -222,6 +223,7 @@ async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> 
             await asyncio.sleep(0)
     await hass.async_block_till_done()
     assert state(hass, f"{STATION}_battery") == "100"
+    assert state(hass, f"{STATION}_connected", "binary_sensor") == "off"
     assert state(hass, f"{ADDRESS}_core_temperature") == "unavailable"
 
     # Changing the assignment reloads the station.
@@ -333,6 +335,7 @@ async def test_target_and_connection(
     await asyncio.sleep(0.05)
     assert connect.await_count == connections
     assert state(hass, f"{STATION}_battery") == "100"
+    assert state(hass, f"{STATION}_connected", "binary_sensor") == "off"
 
     # Out of direct range again: connect. Switched off: disconnect at once.
     monkeypatch.setattr(

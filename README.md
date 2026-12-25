@@ -38,6 +38,8 @@ the probes are.
     A channel in use without an assigned probe counts as not received directly.
   - **Always**: stays connected, the app cannot use the station.
   - **Off**: never connects, for example to use the app with probes out of direct range.
+- **Connected** shows whether Home Assistant is connected to the station right now and receives the probes
+  through it. In automatic mode, it is normally off while all probes are received directly.
 - Each probe has a **target temperature** (0 °C or 32 °F = none). It is stored in the station and shared with the
   app. Changing it needs a probe outside the charger and the app closed. Changes made in the app appear
   the next time Home Assistant connects. Until then, it keeps showing the last known target: in automatic
