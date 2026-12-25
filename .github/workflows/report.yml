@@ -25,7 +25,7 @@ jobs:
           RESULT: ${{ github.event.workflow_run.conclusion }}
           URL: ${{ github.event.workflow_run.html_url }}
         run: |
-          issue=$(gh issue list --state open --author "app/github-actions" --limit 100 --json number,title \
+          issue=$(gh issue list --state open --author "github-actions[bot]" --limit 100 --json number,title \
             --jq 'map(select(.title == env.TITLE))[0].number // empty')
           case "$RESULT" in
             success)
