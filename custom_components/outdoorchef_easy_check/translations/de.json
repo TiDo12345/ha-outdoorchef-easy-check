@@ -12,6 +12,12 @@
           "channel_2": "Fühler auf Kanal 2",
           "channel_3": "Fühler auf Kanal 3",
           "channel_4": "Fühler auf Kanal 4"
+        },
+        "data_description": {
+          "channel_1": "Der Fühler, der zu dieser Nummer auf der Station gehört. Leer lassen, wenn der Fühler nicht eingerichtet ist; der Kanal bekommt dann eigene Sensoren.",
+          "channel_2": "Der Fühler, der zu dieser Nummer auf der Station gehört. Leer lassen, wenn der Fühler nicht eingerichtet ist; der Kanal bekommt dann eigene Sensoren.",
+          "channel_3": "Der Fühler, der zu dieser Nummer auf der Station gehört. Leer lassen, wenn der Fühler nicht eingerichtet ist; der Kanal bekommt dann eigene Sensoren.",
+          "channel_4": "Der Fühler, der zu dieser Nummer auf der Station gehört. Leer lassen, wenn der Fühler nicht eingerichtet ist; der Kanal bekommt dann eigene Sensoren."
         }
       }
     },
@@ -99,6 +105,12 @@
           "channel_2": "Fühler auf Kanal 2",
           "channel_3": "Fühler auf Kanal 3",
           "channel_4": "Fühler auf Kanal 4"
+        },
+        "data_description": {
+          "channel_1": "Der Fühler, der zu dieser Nummer auf der Station gehört. Leer lassen, wenn der Fühler nicht eingerichtet ist; der Kanal bekommt dann eigene Sensoren.",
+          "channel_2": "Der Fühler, der zu dieser Nummer auf der Station gehört. Leer lassen, wenn der Fühler nicht eingerichtet ist; der Kanal bekommt dann eigene Sensoren.",
+          "channel_3": "Der Fühler, der zu dieser Nummer auf der Station gehört. Leer lassen, wenn der Fühler nicht eingerichtet ist; der Kanal bekommt dann eigene Sensoren.",
+          "channel_4": "Der Fühler, der zu dieser Nummer auf der Station gehört. Leer lassen, wenn der Fühler nicht eingerichtet ist; der Kanal bekommt dann eigene Sensoren."
         }
       }
     },

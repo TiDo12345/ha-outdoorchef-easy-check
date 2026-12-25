@@ -14,6 +14,9 @@ from .coordinator import EasyCheckCoordinator
 from .entity import ChannelEntity, StationEntity
 from .station import StationCoordinator
 
+# Nothing is requested from the devices.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,

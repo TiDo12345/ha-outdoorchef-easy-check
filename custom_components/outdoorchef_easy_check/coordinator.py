@@ -20,7 +20,7 @@ from homeassistant.components.bluetooth.passive_update_coordinator import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 
-from .const import SERVICE_DATA_UUID
+from .const import SERVICE_DATA_UUID, probe_name
 from .parser import Reading, parse
 
 _LOGGER = logging.getLogger(__name__)
@@ -83,9 +83,21 @@ class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
         info = async_last_service_info(self.hass, self.address, connectable=False)
         if info is not None and info.time > self.last_data_at:
             self._update_reading(info)
-        self._was_available = self.available
+        self._note_available()
         if (self._was_available, self.reading) != before:
             self.async_update_listeners()
+
+    @callback
+    def _note_available(self) -> None:
+        """Remember the availability; log only when it changes."""
+        available = self.available
+        if available != self._was_available:
+            _LOGGER.info(
+                "%s is %s",
+                probe_name(self.address),
+                "available again" if available else "unavailable",
+            )
+        self._was_available = available
 
     @callback
     def async_handle_station_reading(self, reading: Reading | None) -> None:
@@ -96,7 +108,7 @@ class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
             self.reading = reading
             self.last_data_at = monotonic()
         if (self.available, self.reading) != before:
-            self._was_available = self.available
+            self._note_available()
             self.async_update_listeners()
 
     def _update_reading(self, info: BluetoothServiceInfoBleak) -> None:

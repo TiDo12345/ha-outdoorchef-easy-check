@@ -1,6 +1,7 @@
 """Discovery, setup and unload inside Home Assistant."""
 
 import asyncio
+from collections.abc import Iterator
 from datetime import timedelta
 from time import monotonic
 from unittest.mock import AsyncMock, patch
@@ -39,6 +40,16 @@ PACKET = bytes.fromhex("100c03e1cc02aa648403ffeeddccbbaa")
 @pytest.fixture(autouse=True)
 def _setup(enable_custom_integrations: None, enable_bluetooth: None) -> None:
     """Load this integration and a fake Bluetooth adapter."""
+
+
+@pytest.fixture
+def entity_registry_enabled_by_default() -> Iterator[None]:
+    """Also create the entities that are disabled by default."""
+    with patch(
+        "homeassistant.helpers.entity.Entity.entity_registry_enabled_default",
+        return_value=True,
+    ):
+        yield
 
 
 def service_info(
@@ -161,6 +172,7 @@ def fake_station(
     return client, connect, subscribed
 
 
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_station(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
     """Channel 1 feeds the assigned probe, channel 2 its own sensors."""
     probe = MockConfigEntry(
@@ -598,6 +610,7 @@ async def test_diagnostics_of_unknown_probe(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_probe_without_station(
     hass: HomeAssistant,
     monkeypatch: pytest.MonkeyPatch,
@@ -697,6 +710,7 @@ async def test_connection_breaks_off_right_away(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_signal_strength(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -741,6 +755,7 @@ async def test_signal_strength(
     assert await hass.config_entries.async_unload(station.entry_id)
 
 
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_station_diagnostic_entities(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -822,4 +837,130 @@ async def test_last_seen(hass: HomeAssistant) -> None:
         states.append(dt_util.parse_datetime(state(hass, key)))
     moved = [(s - states[0]).total_seconds() for s in states]
     assert moved == pytest.approx([0, 0, 70, 70, 90], abs=1)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_already_configured(hass: HomeAssistant) -> None:
+    """The same probe cannot be added twice."""
+    MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    ).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=service_info()
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_options_recover_from_error(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A probe on two channels is refused; the connection mode is kept."""
+    fake_station(monkeypatch)
+    MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    ).add_to_hass(hass)
+    entry = add_station(hass, {"connection": "off"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"channel_1": ADDRESS, "channel_2": ADDRESS}
+    )
+    assert result["errors"] == {"base": "duplicate_probe"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"channel_2": ADDRESS}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options == {"connection": "off", "channel_2": ADDRESS}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_disabled_by_default(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rarely needed values are off for new installations."""
+    fake_station(monkeypatch)
+    entry = add_station(hass, {"connection": "off"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    disabled = {e.unique_id.removeprefix(STATION) for e in entities if e.disabled_by}
+    assert disabled == {
+        "_signal_strength",
+        "_voltage",
+        *(f"_{channel}_station_signal" for channel in range(1, 5)),
+    }
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_log_once(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Log once when a device disappears and once when it is back."""
+    caplog.set_level("INFO", logger="custom_components.outdoorchef_easy_check")
+    fake_station(monkeypatch)
+    probe = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    probe.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(probe.entry_id)
+    station = add_station(hass, {"connection": "off"})
+    if station.state is ConfigEntryState.NOT_LOADED:
+        assert await hass.config_entries.async_setup(station.entry_id)
+    await hass.async_block_till_done()
+
+    def logged(name: str) -> list[str]:
+        return [
+            r.getMessage().removeprefix(f"{name} is ")
+            for r in caplog.records
+            if r.getMessage().startswith(f"{name} is ")
+        ]
+
+    reading = Reading(71.6, 90.0, 100)
+    for value in (reading, reading, None, None, reading):
+        probe.runtime_data.async_handle_station_reading(value)
+    assert logged("Easy Check EEFF") == [
+        "available again",
+        "unavailable",
+        "available again",
+    ]
+    for voltage in (4.0, 3.9, None, None, 4.0):
+        station.runtime_data._set_voltage(voltage)
+    assert logged("Easy Check Station 5566") == ["unavailable", "available again"]
+    assert await hass.config_entries.async_unload(probe.entry_id)
+    assert await hass.config_entries.async_unload(station.entry_id)
+
+
+async def test_station_disappears(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A station that is switched off becomes unavailable; only it has options."""
+    fake_station(monkeypatch)
+    probe = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    probe.add_to_hass(hass)
+    entry = add_station(hass, {"connection": "off"})
+    assert entry.supports_options
+    assert not probe.supports_options
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    coordinator.async_handle_data(bytes.fromhex("0001980f01000000"))
+    await hass.async_block_till_done()
+    assert state(hass, f"{STATION}_battery") == "100"
+    assert state(hass, f"{STATION}_1_in_use", "binary_sensor") == "on"
+    coordinator._disconnected_at = monotonic() - station_module.ABSENT_SECONDS - 1
+    monkeypatch.setattr(
+        station_module, "async_last_service_info", lambda *_, **__: None
+    )
+    assert not coordinator._wanted()
+    await hass.async_block_till_done()
+    assert state(hass, f"{STATION}_battery") == "unavailable"
+    assert state(hass, f"{STATION}_1_in_use", "binary_sensor") == "unavailable"
     assert await hass.config_entries.async_unload(entry.entry_id)

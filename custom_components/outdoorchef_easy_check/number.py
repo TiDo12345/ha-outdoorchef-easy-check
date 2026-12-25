@@ -15,6 +15,9 @@ from .coordinator import EasyCheckCoordinator
 from .entity import ChannelEntity
 from .station import StationCoordinator
 
+# The station takes one command at a time.
+PARALLEL_UPDATES = 1
+
 
 async def async_setup_entry(
     hass: HomeAssistant,

@@ -11,6 +11,14 @@ their charging station. It works locally over Bluetooth. No cloud, no app and no
 *Example dashboard with tile cards and sample values. You add the cards yourself, see
 [Dashboard example](#dashboard-example).*
 
+## What you can do with it
+
+- See the core and ambient temperature on any dashboard, phone or tablet, without the manufacturer's app.
+- Get a message, a light signal or an announcement when the meat is ready, see
+  [Automation example](#automation-example).
+- Follow the whole cook as a graph and compare it with earlier ones.
+- Set target temperatures from Home Assistant if you add the station.
+
 ## With or without the charging station
 
 You can use the probes on their own. Adding the station is optional.
@@ -36,7 +44,8 @@ You can use the probes on their own. Adding the station is optional.
 
 A probe becomes unavailable about two minutes after its last signal, for example in the charger.
 
-The signal strength shows how well Home Assistant receives the probe directly. It is updated every 30 seconds
+The signal strength is disabled by default, you can enable it in the entity's settings. It shows how well Home
+Assistant receives the probe directly. It is updated every 30 seconds
 and is unavailable while the probe is only received through the station.
 
 ## Charging station (optional)
@@ -47,8 +56,8 @@ the probes are.
 - Assign each station channel to a probe when adding the station, or later under **Configure**. The
   probe's own sensors then use whichever value arrived last, directly or through the station.
 - A channel without an assigned probe gets its own three sensors on the station's device.
-- The station also reports its battery voltage and a rough battery level in steps (100, 74, 49, 0 %),
-  and its signal strength. While connected, it keeps the last value from before the connection.
+- The station also reports a rough battery level in steps (100, 74, 49, 0 %), and, both disabled by default,
+  its battery voltage and its signal strength. While connected, it keeps the last value from before the connection.
 - With all probes in the charger, the station switches its Bluetooth off and becomes unavailable.
 - The station accepts one connection at a time: either Home Assistant or the manufacturer's app. Choose
   under **Connection** on the station's device:
@@ -58,7 +67,7 @@ the probes are.
   - **Always**: stays connected, the app cannot use the station.
   - **Off**: never connects, for example to use the app with probes out of direct range.
 - For each probe, the station's device has two more diagnostic entities:
-  - **Signal at station**: how well the station receives the probe, only while Home Assistant is connected.
+  - **Signal at station** (disabled by default): how well the station receives the probe, only while Home Assistant is connected.
     Changes below 5 dB are ignored.
   - **Status**: in use or in the charger. It is as current as the last connection.
 - The station's software and hardware versions are shown on its device page.
@@ -168,6 +177,43 @@ cards:
       - type: select-options
 ```
 
+## Automation example
+
+Sends a message when a probe reaches its target temperature in the station. Without the station, replace the
+entity under `above` with a number such as `52` and leave out the conditions:
+
+```yaml
+alias: Meat is ready
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.easy_check_eeff_core_temperature
+    above: number.easy_check_station_5566_easy_check_eeff_target_temperature
+conditions:
+  - condition: numeric_state
+    entity_id: number.easy_check_station_5566_easy_check_eeff_target_temperature
+    above: 0
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      message: "The meat has reached {{ states('sensor.easy_check_eeff_core_temperature') }} °C."
+```
+
+## How the data is updated
+
+The integration does not poll the probes. They send a packet every few seconds, and Home Assistant shows new values
+immediately. Through the station, new values arrive about once per second while it is connected. The signal strength
+and **Last seen** are updated every 30 seconds, **Last seen** in steps of at least one minute.
+
+## Known limitations
+
+- The probes have a short range, metal such as a closed grill lid shortens it further. The station or a Bluetooth
+  proxy nearby helps.
+- Home Assistant and the manufacturer's app cannot use the station at the same time.
+- In the charger, probes send nothing and are unavailable. Their charge level is only known outside the charger.
+- The probes accept no connection. Nothing can be set or updated on them.
+- The station beeps by itself when a target is reached. Home Assistant cannot switch that off.
+- Target temperatures need the station.
+
 ## Problems and other models
 
 Please [open an issue](https://github.com/TiDo12345/ha-outdoorchef-easy-check/issues/new/choose).
@@ -179,6 +225,16 @@ Please [open an issue](https://github.com/TiDo12345/ha-outdoorchef-easy-check/is
 - **Probe not discovered:** copy the service data for UUID `0xAE65` from
   **Settings > Devices & services > Bluetooth > Advertisement monitor**. The last six bytes are the
   Bluetooth address of your probe, replace them if you do not want to share it.
+
+## Removing the integration
+
+1. Open **Settings > Devices & services > Outdoorchef Easy Check** and delete each probe and the station with
+   **Delete** in its menu.
+2. Open **Settings > Marketplace**, open **Outdoorchef Easy Check** and remove it there. If you installed it by hand,
+   delete the folder `custom_components/outdoorchef_easy_check` instead.
+3. Restart Home Assistant.
+
+Target temperatures remain stored in the station. Set them to 0 before if you do not need them anymore.
 
 ## Data format
 

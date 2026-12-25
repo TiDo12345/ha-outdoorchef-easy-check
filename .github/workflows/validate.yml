@@ -44,4 +44,4 @@ jobs:
               print(*json.loads(manifest.read_text())["requirements"], sep="\n")
           PY
           pip install -r bluetooth-requirements.txt
-      - run: pytest
+      - run: pytest --cov=custom_components --cov-report=term-missing --cov-fail-under=95

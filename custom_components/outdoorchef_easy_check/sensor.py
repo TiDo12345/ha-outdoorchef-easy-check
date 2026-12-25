@@ -39,6 +39,8 @@ from .station import StationCoordinator
 # Only for the signal strength and the time of the last packet, which change with
 # every packet. All other sensors are updated as soon as there is a new value.
 SCAN_INTERVAL = timedelta(seconds=30)
+# Nothing is requested from the devices.
+PARALLEL_UPDATES = 0
 # While packets arrive, move the time of the last one only in steps of this size.
 LAST_SEEN_STEP = 60
 
@@ -86,6 +88,7 @@ STATION_VOLTAGE = SensorEntityDescription(
     native_unit_of_measurement=UnitOfElectricPotential.VOLT,
     state_class=SensorStateClass.MEASUREMENT,
     entity_category=EntityCategory.DIAGNOSTIC,
+    entity_registry_enabled_default=False,
     suggested_display_precision=2,
 )
 STATION_BATTERY = SensorEntityDescription(
@@ -220,6 +223,7 @@ class SignalSensor(PolledSensor):
     """How well Home Assistant itself receives the probe or the station."""
 
     _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_entity_registry_enabled_default = False
     _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -246,6 +250,7 @@ class StationSignalSensor(ChannelEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
     _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
     _attr_state_class = SensorStateClass.MEASUREMENT
 

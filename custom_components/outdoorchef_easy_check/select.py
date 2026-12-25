@@ -11,6 +11,9 @@ from .coordinator import EasyCheckCoordinator
 from .entity import StationEntity
 from .station import StationCoordinator
 
+# The choice is only stored, the station gets no command.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,

@@ -1,0 +1,35 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "in_use": {
+        "default": "mdi:battery-charging",
+        "state": {
+          "on": "mdi:thermometer-probe"
+        }
+      },
+      "channel_in_use": {
+        "default": "mdi:battery-charging",
+        "state": {
+          "on": "mdi:thermometer-probe"
+        }
+      }
+    },
+    "number": {
+      "target_temperature": {
+        "default": "mdi:target"
+      },
+      "channel_target_temperature": {
+        "default": "mdi:target"
+      }
+    },
+    "select": {
+      "connection": {
+        "default": "mdi:bluetooth-settings",
+        "state": {
+          "always": "mdi:bluetooth-connect",
+          "off": "mdi:bluetooth-off"
+        }
+      }
+    }
+  }
+}

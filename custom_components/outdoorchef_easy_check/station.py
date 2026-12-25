@@ -100,6 +100,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         )
         self.connection: str = entry.options.get(CONF_CONNECTION, CONNECTION_AUTO)
         self.voltage: float | None = None
+        self._logged_unavailable = False
         self.readings: dict[int, Reading] = {}
         # Signal strength of the probes, measured by the station.
         self.signals: dict[int, int] = {}
@@ -257,7 +258,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
             # Switched off, or in use by the app: look again once it is back.
             self._check_at = 0.0
             if self.voltage is not None:
-                self.voltage = None
+                self._set_voltage(None)
                 self.async_update_listeners()
         if self.connection != CONNECTION_AUTO:
             return self.connection == CONNECTION_ALWAYS
@@ -423,7 +424,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
     @callback
     def _apply(self, update: StationUpdate, now: float) -> None:
         if update.voltage is not None:
-            self.voltage = update.voltage
+            self._set_voltage(update.voltage)
         self._in_use.update(update.in_use)
         self.in_use.update(update.in_use)
         for channel, signal in update.signals.items():
@@ -444,6 +445,17 @@ class StationCoordinator(DataUpdateCoordinator[None]):
                 self._drop(channel)
 
     @callback
+    def _set_voltage(self, voltage: float | None) -> None:
+        """Without a voltage the station is unavailable; log only the changes."""
+        if voltage is None and self.voltage is not None:
+            _LOGGER.info("%s is unavailable", self.name)
+            self._logged_unavailable = True
+        elif voltage is not None and self._logged_unavailable:
+            _LOGGER.info("%s is available again", self.name)
+            self._logged_unavailable = False
+        self.voltage = voltage
+
+    @callback
     def _drop(self, channel: int) -> None:
         self._channel_seen.pop(channel, None)
         self.readings.pop(channel, None)
@@ -454,7 +466,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
     def _clear(self, keep_voltage: bool) -> None:
         """Forget the readings when the connection is gone."""
         if not keep_voltage:
-            self.voltage = None
+            self._set_voltage(None)
         for channel in list(self.readings):
             self._drop(channel)
         self.async_update_listeners()

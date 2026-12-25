@@ -12,6 +12,12 @@
           "channel_2": "Probe on channel 2",
           "channel_3": "Probe on channel 3",
           "channel_4": "Probe on channel 4"
+        },
+        "data_description": {
+          "channel_1": "The probe that belongs to this number on the station. Leave it empty if you did not add the probe; the channel then gets its own sensors.",
+          "channel_2": "The probe that belongs to this number on the station. Leave it empty if you did not add the probe; the channel then gets its own sensors.",
+          "channel_3": "The probe that belongs to this number on the station. Leave it empty if you did not add the probe; the channel then gets its own sensors.",
+          "channel_4": "The probe that belongs to this number on the station. Leave it empty if you did not add the probe; the channel then gets its own sensors."
         }
       }
     },
@@ -99,6 +105,12 @@
           "channel_2": "Probe on channel 2",
           "channel_3": "Probe on channel 3",
           "channel_4": "Probe on channel 4"
+        },
+        "data_description": {
+          "channel_1": "The probe that belongs to this number on the station. Leave it empty if you did not add the probe; the channel then gets its own sensors.",
+          "channel_2": "The probe that belongs to this number on the station. Leave it empty if you did not add the probe; the channel then gets its own sensors.",
+          "channel_3": "The probe that belongs to this number on the station. Leave it empty if you did not add the probe; the channel then gets its own sensors.",
+          "channel_4": "The probe that belongs to this number on the station. Leave it empty if you did not add the probe; the channel then gets its own sensors."
         }
       }
     },
