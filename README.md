@@ -17,7 +17,7 @@ You can use the probes on their own. Adding the station is optional.
 
 | | Probes only | Probes and station |
 |---|---|---|
-| Core temperature, ambient temperature, probe battery | yes | yes |
+| Core temperature, ambient temperature, battery, signal strength | yes | yes |
 | Range | probes to Home Assistant | also through the station |
 | Target temperatures | no | yes |
 | Station battery and connection status | no | yes |
@@ -31,8 +31,12 @@ You can use the probes on their own. Adding the station is optional.
 | Core temperature | °C (Home Assistant converts to °F if configured) |
 | Ambient temperature | °C |
 | Battery | % |
+| Signal strength | dBm, closer to 0 is better |
 
 A probe becomes unavailable about two minutes after its last signal, for example in the charger.
+
+The signal strength shows how well Home Assistant receives the probe directly. It is updated every 30 seconds
+and is unavailable while the probe is only received through the station.
 
 ## Charging station (optional)
 
@@ -42,7 +46,8 @@ the probes are.
 - Assign each station channel to a probe when adding the station, or later under **Configure**. The
   probe's own sensors then use whichever value arrived last, directly or through the station.
 - A channel without an assigned probe gets its own three sensors on the station's device.
-- The station also reports its battery voltage and a rough battery level in steps (100, 74, 49, 0 %).
+- The station also reports its battery voltage and a rough battery level in steps (100, 74, 49, 0 %),
+  and its signal strength. While connected, it keeps the last value from before the connection.
 - With all probes in the charger, the station switches its Bluetooth off and becomes unavailable.
 - The station accepts one connection at a time: either Home Assistant or the manufacturer's app. Choose
   under **Connection** on the station's device:

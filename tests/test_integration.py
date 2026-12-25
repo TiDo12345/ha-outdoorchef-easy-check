@@ -602,7 +602,7 @@ async def test_probe_without_station(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Without the station, a probe has three sensors and nothing connects."""
+    """Without the station, a probe has its sensors and nothing connects."""
     _, connect, _ = fake_station(monkeypatch)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -619,6 +619,7 @@ async def test_probe_without_station(
         patch(
             module + "diagnostics.async_last_service_info", return_value=service_info()
         ),
+        patch(module + "sensor.async_last_service_info", return_value=service_info()),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -630,6 +631,7 @@ async def test_probe_without_station(
             "sensor.easy_check_eeff_core_temperature",
             "sensor.easy_check_eeff_ambient_temperature",
             "sensor.easy_check_eeff_battery",
+            "sensor.easy_check_eeff_signal_strength",
         }
         for entity in entities:
             assert hass.states.get(entity.entity_id).state != "unavailable"
@@ -691,3 +693,47 @@ async def test_connection_breaks_off_right_away(
     assert states
     assert not any(states)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_signal_strength(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Updated regularly, unavailable without packets, kept while connected."""
+    fake_station(monkeypatch)
+    probe = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    probe.add_to_hass(hass)
+    station = add_station(hass, {"connection": "off"})
+    now = dt_util.utcnow()
+    step = 0
+
+    async def signals() -> tuple[str, str]:
+        nonlocal step
+        step += 1
+        async_fire_time_changed(hass, now + timedelta(seconds=31 * step))
+        await hass.async_block_till_done()
+        return (
+            state(hass, f"{ADDRESS}_signal_strength"),
+            state(hass, f"{STATION}_signal_strength"),
+        )
+
+    with patch(
+        "custom_components.outdoorchef_easy_check.sensor.async_last_service_info",
+        return_value=service_info(),
+    ) as last_info:
+        assert await hass.config_entries.async_setup(probe.entry_id)
+        await hass.async_block_till_done()
+        if station.state is ConfigEntryState.NOT_LOADED:
+            assert await hass.config_entries.async_setup(station.entry_id)
+            await hass.async_block_till_done()
+        assert await signals() == ("-60", "-60")
+        station.runtime_data.connected = True
+        last_info.return_value = service_info(age=130)
+        assert await signals() == ("unavailable", "-60")
+        station.runtime_data.connected = False
+        assert await signals() == ("unavailable", "unavailable")
+        last_info.return_value = service_info()
+        assert await signals() == ("-60", "-60")
+    assert await hass.config_entries.async_unload(probe.entry_id)
+    assert await hass.config_entries.async_unload(station.entry_id)

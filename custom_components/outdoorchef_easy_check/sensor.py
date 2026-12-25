@@ -2,7 +2,10 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
+from time import monotonic
 
+from homeassistant.components.bluetooth import async_last_service_info
 from homeassistant.components.bluetooth.passive_update_coordinator import (
     PassiveBluetoothCoordinatorEntity,
 )
@@ -15,6 +18,7 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     UnitOfElectricPotential,
     UnitOfTemperature,
@@ -25,10 +29,14 @@ from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceIn
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CHANNELS, DOMAIN, probe_name
-from .coordinator import EasyCheckCoordinator
-from .entity import StationEntity
+from .coordinator import PROBE_TIMEOUT, EasyCheckCoordinator
+from .entity import StationEntity, station_device_info
 from .parser import Reading, station_battery
 from .station import StationCoordinator
+
+# Only for the signal strength, which changes with every packet. All other
+# sensors are updated as soon as there is a new value.
+SCAN_INTERVAL = timedelta(seconds=30)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -92,6 +100,7 @@ async def async_setup_entry(
 ) -> None:
     """Create the sensors of one probe or the station."""
     coordinator = entry.runtime_data
+    async_add_entities([SignalSensor(coordinator)], True)
     if isinstance(coordinator, EasyCheckCoordinator):
         async_add_entities(EasyCheckSensor(coordinator, d) for d in SENSORS)
         return
@@ -114,6 +123,16 @@ async def async_setup_entry(
     )
 
 
+def probe_device_info(address: str) -> DeviceInfo:
+    """Describe the probe's device."""
+    return DeviceInfo(
+        connections={(CONNECTION_BLUETOOTH, address)},
+        name=probe_name(address),
+        manufacturer="Outdoorchef",
+        model="Easy Check",
+    )
+
+
 class EasyCheckSensor(
     PassiveBluetoothCoordinatorEntity[EasyCheckCoordinator], SensorEntity
 ):
@@ -129,18 +148,46 @@ class EasyCheckSensor(
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.address}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            connections={(CONNECTION_BLUETOOTH, coordinator.address)},
-            name=probe_name(coordinator.address),
-            manufacturer="Outdoorchef",
-            model="Easy Check",
-        )
+        self._attr_device_info = probe_device_info(coordinator.address)
 
     @property
     def native_value(self) -> float | None:
         """Last received value."""
         reading = self.coordinator.reading
         return None if reading is None else self.entity_description.value_fn(reading)
+
+
+class SignalSensor(SensorEntity):
+    """How well Home Assistant itself receives the probe or the station."""
+
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: EasyCheckCoordinator | StationCoordinator) -> None:
+        """Attach the sensor to the device of the probe or the station."""
+        self._coordinator = coordinator
+        self._attr_unique_id = f"{coordinator.address}_signal_strength"
+        self._attr_device_info = (
+            station_device_info(coordinator.address)
+            if isinstance(coordinator, StationCoordinator)
+            else probe_device_info(coordinator.address)
+        )
+
+    async def async_update(self) -> None:
+        """Read the signal strength of the last packet."""
+        station = isinstance(self._coordinator, StationCoordinator)
+        info = async_last_service_info(
+            self.hass, self._coordinator.address, connectable=station
+        )
+        if info is not None and monotonic() - info.time < PROBE_TIMEOUT:
+            self._attr_native_value = info.rssi
+        elif not (station and self._coordinator.connected):
+            self._attr_native_value = None
+        # The station sends no packets while it is connected: keep the last value.
+        self._attr_available = self._attr_native_value is not None
 
 
 class StationSensor(StationEntity, SensorEntity):
