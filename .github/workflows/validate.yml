@@ -35,22 +35,16 @@ jobs:
       - run: pipx run ruff==0.17.8 format --diff
 
   tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: pip install pytest-homeassistant-custom-component mypy
-      - name: Install the requirements of Home Assistant's Bluetooth integration
-        run: |
-          python - <<'PY' > bluetooth-requirements.txt
-          import json, pathlib, homeassistant.components as c
-          for name in ("bluetooth", "usb"):
-              manifest = pathlib.Path(c.__path__[0], name, "manifest.json")
-              print(*json.loads(manifest.read_text())["requirements"], sep="\n")
-          PY
-          pip install -r bluetooth-requirements.txt
-      - run: mypy --strict custom_components/outdoorchef_easy_check
-      - run: pytest --cov=custom_components --cov-report=term-missing --cov-fail-under=95
+    name: tests (${{ matrix.version }})
+    uses: ./.github/workflows/tests.yml
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: current
+            packages: pytest-homeassistant[bluetooth]
+          # The oldest supported version. The official test package starts with 2026.11.
+          - version: "2026.10.0"
+            packages: pytest-homeassistant-custom-component==0.13.371
+    with:
+      packages: ${{ matrix.packages }}

@@ -12,8 +12,8 @@
 <p align="center">
   <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/actions/workflows/validate.yml"><img alt="Tests, hassfest and HACS" src="https://github.com/TiDo12345/ha-outdoorchef-easy-check/actions/workflows/validate.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/blob/main/custom_components/outdoorchef_easy_check/quality_scale.yaml"><img alt="Quality scale: Platinum (self-assessed)" src="https://img.shields.io/badge/HA_Quality_Scale-Platinum_(self--assessed)-e5e4e2"></a>
-  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/blob/main/.github/workflows/validate.yml"><img alt="Test coverage: at least 95 %" src="https://img.shields.io/badge/coverage-%E2%89%A595_%25-brightgreen"></a>
-  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/blob/main/.github/workflows/validate.yml"><img alt="Types: mypy --strict" src="https://img.shields.io/badge/types-mypy_----strict-blue"></a>
+  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/blob/main/.github/workflows/tests.yml"><img alt="Test coverage: at least 95 %" src="https://img.shields.io/badge/coverage-%E2%89%A595_%25-brightgreen"></a>
+  <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/blob/main/.github/workflows/tests.yml"><img alt="Types: mypy --strict" src="https://img.shields.io/badge/types-mypy_----strict-blue"></a>
   <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/blob/main/ruff.toml"><img alt="Code style: Ruff" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json"></a>
   <a href="https://github.com/TiDo12345/ha-outdoorchef-easy-check/actions/workflows/codeql.yml"><img alt="Security: CodeQL" src="https://github.com/TiDo12345/ha-outdoorchef-easy-check/actions/workflows/codeql.yml/badge.svg?branch=main"></a>
   <br>

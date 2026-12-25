@@ -8,15 +8,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-pytest.importorskip("pytest_homeassistant_custom_component")
+pytest.importorskip("homeassistant")
 
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
 from habluetooth import BluetoothServiceInfoBleak
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
 from custom_components.outdoorchef_easy_check import station as station_module
 from custom_components.outdoorchef_easy_check.const import DOMAIN, SERVICE_DATA_UUID
@@ -30,6 +26,14 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
+
+try:
+    from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+except ImportError:  # Home Assistant 2026.10
+    from pytest_homeassistant_custom_component.common import (
+        MockConfigEntry,
+        async_fire_time_changed,
+    )
 
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 STATION = "11:22:33:44:55:66"

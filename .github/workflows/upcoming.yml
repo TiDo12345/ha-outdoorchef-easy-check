@@ -1,0 +1,20 @@
+name: Upcoming Home Assistant
+
+# A failure here announces a problem with a future version. It is no problem yet.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      core:
+        description: Branch or tag of Home Assistant
+        default: dev
+
+permissions:
+  contents: read
+
+jobs:
+  dev:
+    uses: ./.github/workflows/tests.yml
+    with:
+      core: ${{ inputs.core || 'dev' }}
