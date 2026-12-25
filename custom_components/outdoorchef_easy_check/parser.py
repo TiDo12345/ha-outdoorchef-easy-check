@@ -55,6 +55,7 @@ class StationUpdate:
 
     voltage: float | None = None
     readings: dict[int, Reading] = field(default_factory=dict)
+    signals: dict[int, int] = field(default_factory=dict)
     in_use: dict[int, bool] = field(default_factory=dict)
     targets: dict[int, float | None] = field(default_factory=dict)
 
@@ -84,8 +85,10 @@ def _reading(battery: int, core: bytes, ambient: bytes) -> Reading:
 def parse_station(data: bytes) -> StationUpdate | None:
     """Decode a notification of the station; None if it is of no interest."""
     if len(data) == 9 and data[:2] == b"\x00\x00" and 1 <= data[2] <= 4:
+        signal = int.from_bytes(data[8:], signed=True)
         return StationUpdate(
-            readings={data[2]: _reading(data[3], data[4:6], data[6:8])}
+            readings={data[2]: _reading(data[3], data[4:6], data[6:8])},
+            signals={data[2]: signal} if signal < 0 else {},
         )
     if len(data) == 8 and data[:2] == b"\x00\x01":
         return StationUpdate(

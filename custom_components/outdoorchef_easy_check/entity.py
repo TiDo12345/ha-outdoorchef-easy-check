@@ -3,7 +3,7 @@
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import station_name
+from .const import DOMAIN, station_name
 from .station import StationCoordinator
 
 
@@ -27,3 +27,21 @@ class StationEntity(CoordinatorEntity[StationCoordinator]):
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.address}_{key}"
         self._attr_device_info = station_device_info(coordinator.address)
+
+
+class ChannelEntity(StationEntity):
+    """Entity of one channel, named after the assigned probe."""
+
+    def __init__(self, coordinator: StationCoordinator, channel: int, key: str) -> None:
+        """Choose the name."""
+        super().__init__(coordinator, f"{channel}_{key}")
+        self._channel = channel
+        address = coordinator.probes.get(channel)
+        entries = coordinator.hass.config_entries
+        probe = address and entries.async_entry_for_domain_unique_id(DOMAIN, address)
+        if probe:
+            self._attr_translation_key = key
+            self._attr_translation_placeholders = {"probe": probe.title}
+        else:
+            self._attr_translation_key = f"channel_{key}"
+            self._attr_translation_placeholders = {"channel": str(channel)}

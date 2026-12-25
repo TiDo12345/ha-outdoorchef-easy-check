@@ -60,6 +60,7 @@ def test_foreign_address() -> None:
 def test_station_probe_frame() -> None:
     update = parser.parse_station(bytes.fromhex("00000364cc028403c9"))
     assert update.readings == {3: parser.Reading(71.6, 90.0, 100)}
+    assert update.signals == {3: -55}
     assert update.voltage is None
 
 

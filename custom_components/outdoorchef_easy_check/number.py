@@ -10,9 +10,9 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CHANNELS, DOMAIN
+from .const import CHANNELS
 from .coordinator import EasyCheckCoordinator
-from .entity import StationEntity
+from .entity import ChannelEntity
 from .station import StationCoordinator
 
 
@@ -24,10 +24,10 @@ async def async_setup_entry(
     """Create the targets of the station."""
     coordinator = entry.runtime_data
     if isinstance(coordinator, StationCoordinator):
-        async_add_entities(TargetNumber(hass, coordinator, c) for c in CHANNELS)
+        async_add_entities(TargetNumber(coordinator, c) for c in CHANNELS)
 
 
-class TargetNumber(StationEntity, NumberEntity):
+class TargetNumber(ChannelEntity, NumberEntity):
     """Target stored in the station, shared with the manufacturer's app."""
 
     _attr_device_class = NumberDeviceClass.TEMPERATURE
@@ -37,22 +37,9 @@ class TargetNumber(StationEntity, NumberEntity):
     _attr_native_max_value = 100
     _attr_native_step = 1
 
-    def __init__(
-        self, hass: HomeAssistant, coordinator: StationCoordinator, channel: int
-    ) -> None:
-        """Name it after the assigned probe."""
-        super().__init__(coordinator, f"{channel}_target_temperature")
-        self._channel = channel
-        address = coordinator.probes.get(channel)
-        probe = address and hass.config_entries.async_entry_for_domain_unique_id(
-            DOMAIN, address
-        )
-        if probe:
-            self._attr_translation_key = "target_temperature"
-            self._attr_translation_placeholders = {"probe": probe.title}
-        else:
-            self._attr_translation_key = "channel_target_temperature"
-            self._attr_translation_placeholders = {"channel": str(channel)}
+    def __init__(self, coordinator: StationCoordinator, channel: int) -> None:
+        """Initialize."""
+        super().__init__(coordinator, channel, "target_temperature")
 
     @property
     def available(self) -> bool:

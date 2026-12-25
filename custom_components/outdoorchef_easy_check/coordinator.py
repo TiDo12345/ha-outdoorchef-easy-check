@@ -38,7 +38,7 @@ class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
         """Start with the last packet if Home Assistant already has one."""
         super().__init__(hass, _LOGGER, address, BluetoothScanningMode.PASSIVE)
         self.reading: Reading | None = None
-        self._reading_at = 0.0
+        self.last_data_at = 0.0
         self._station_seen: float | None = None
         self._was_available = False
         if info := async_last_service_info(hass, address, connectable=False):
@@ -81,7 +81,7 @@ class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
         before = (self._was_available, self.reading)
         # The same packet as before the station took over does not trigger an event.
         info = async_last_service_info(self.hass, self.address, connectable=False)
-        if info is not None and info.time > self._reading_at:
+        if info is not None and info.time > self.last_data_at:
             self._update_reading(info)
         self._was_available = self.available
         if (self._was_available, self.reading) != before:
@@ -94,7 +94,7 @@ class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
         self._station_seen = None if reading is None else monotonic()
         if reading is not None:
             self.reading = reading
-            self._reading_at = monotonic()
+            self.last_data_at = monotonic()
         if (self.available, self.reading) != before:
             self._was_available = self.available
             self.async_update_listeners()
@@ -103,7 +103,7 @@ class EasyCheckCoordinator(PassiveBluetoothDataUpdateCoordinator):
         reading = parse(self.address, info.service_data.get(SERVICE_DATA_UUID))
         if reading is not None:
             self.reading = reading
-            self._reading_at = info.time
+            self.last_data_at = info.time
 
     @callback
     def _async_handle_bluetooth_event(

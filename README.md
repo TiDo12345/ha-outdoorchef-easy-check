@@ -17,7 +17,7 @@ You can use the probes on their own. Adding the station is optional.
 
 | | Probes only | Probes and station |
 |---|---|---|
-| Core temperature, ambient temperature, battery, signal strength | yes | yes |
+| Core temperature, ambient temperature, battery, signal strength, last seen | yes | yes |
 | Range | probes to Home Assistant | also through the station |
 | Target temperatures | no | yes |
 | Station battery and connection status | no | yes |
@@ -32,6 +32,7 @@ You can use the probes on their own. Adding the station is optional.
 | Ambient temperature | °C |
 | Battery | % |
 | Signal strength | dBm, closer to 0 is better |
+| Last seen | time of the last data, directly or through the station |
 
 A probe becomes unavailable about two minutes after its last signal, for example in the charger.
 
@@ -56,6 +57,11 @@ the probes are.
     A channel in use without an assigned probe counts as not received directly.
   - **Always**: stays connected, the app cannot use the station.
   - **Off**: never connects, for example to use the app with probes out of direct range.
+- For each probe, the station's device has two more diagnostic entities:
+  - **Signal at station**: how well the station receives the probe, only while Home Assistant is connected.
+    Changes below 5 dB are ignored.
+  - **Status**: in use or in the charger. It is as current as the last connection.
+- The station's software and hardware versions are shown on its device page.
 - **Connected** shows whether Home Assistant is connected to the station right now and receives the probes
   through it. In automatic mode, it is normally off while all probes are received directly.
 - Each probe has a **target temperature** (0 °C or 32 °F = none). It is stored in the station and shared with the

@@ -29,6 +29,20 @@
     "binary_sensor": {
       "connected": {
         "name": "Connected"
+      },
+      "in_use": {
+        "name": "{probe} status",
+        "state": {
+          "on": "In use",
+          "off": "In charger"
+        }
+      },
+      "channel_in_use": {
+        "name": "Probe {channel} status",
+        "state": {
+          "on": "In use",
+          "off": "In charger"
+        }
       }
     },
     "sensor": {
@@ -46,6 +60,15 @@
       },
       "channel_battery": {
         "name": "Probe {channel} battery"
+      },
+      "station_signal": {
+        "name": "{probe} signal at station"
+      },
+      "channel_station_signal": {
+        "name": "Probe {channel} signal at station"
+      },
+      "last_seen": {
+        "name": "Last seen"
       }
     },
     "number": {

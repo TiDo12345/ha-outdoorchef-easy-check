@@ -16,7 +16,7 @@ from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER, ConfigEn
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from pytest_homeassistant_custom_component.common import (
@@ -145,6 +145,7 @@ def fake_station(
 ) -> tuple[AsyncMock, AsyncMock, asyncio.Event]:
     """Replace the Bluetooth connection to the station."""
     client = AsyncMock()
+    client.read_gatt_char.return_value = bytearray(b"V0.1.1\0")
     connect = AsyncMock(return_value=client)
     subscribed = asyncio.Event()
     client.start_notify.side_effect = lambda *_: subscribed.set()
@@ -632,6 +633,7 @@ async def test_probe_without_station(
             "sensor.easy_check_eeff_ambient_temperature",
             "sensor.easy_check_eeff_battery",
             "sensor.easy_check_eeff_signal_strength",
+            "sensor.easy_check_eeff_last_seen",
         }
         for entity in entities:
             assert hass.states.get(entity.entity_id).state != "unavailable"
@@ -737,3 +739,87 @@ async def test_signal_strength(
         assert await signals() == ("-60", "-60")
     assert await hass.config_entries.async_unload(probe.entry_id)
     assert await hass.config_entries.async_unload(station.entry_id)
+
+
+async def test_station_diagnostic_entities(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Signal at the station, probes in use and the station's version."""
+    client, connect, subscribed = fake_station(monkeypatch)
+    entry = add_station(hass, {"connection": "auto"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    async with asyncio.timeout(5):
+        await subscribed.wait()
+        while client.read_gatt_char.await_count < 2:
+            await asyncio.sleep(0)
+    await hass.async_block_till_done()
+    [device] = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert device.name == "Easy Check Station 5566"
+    assert (device.sw_version, device.hw_version) == ("V0.1.1", "V0.1.1")
+
+    notify = client.start_notify.call_args.args[1]
+    signal = f"{STATION}_1_station_signal"
+    assert state(hass, signal) == "unavailable"
+    for frame, expected in (
+        ("00000164cc028403c9", "-55"),
+        ("00000164cc028403cc", "-55"),  # -52, too small a change
+        ("00000164cc028403d5", "-43"),
+    ):
+        notify(None, bytearray.fromhex(frame))
+        await hass.async_block_till_done()
+        assert state(hass, signal) == expected
+
+    notify(None, bytearray.fromhex("0001980f01000000"))
+    await hass.async_block_till_done()
+    assert state(hass, f"{STATION}_1_in_use", "binary_sensor") == "on"
+    assert state(hass, f"{STATION}_2_in_use", "binary_sensor") == "off"
+
+    # After the connection, only the state in use is kept.
+    connect.call_args.kwargs["disconnected_callback"](client)
+    async with asyncio.timeout(5):
+        while client.disconnect.await_count == 0:
+            await asyncio.sleep(0)
+    await hass.async_block_till_done()
+    assert state(hass, signal) == "unavailable"
+    assert state(hass, f"{STATION}_1_in_use", "binary_sensor") == "on"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_unreadable_version(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The station works without its version."""
+    client, _, _ = fake_station(monkeypatch)
+    client.read_gatt_char.side_effect = BleakError("weak")
+    entry = add_station(hass, {"connection": "always"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    async with asyncio.timeout(5):
+        while client.read_gatt_char.await_count == 0:
+            await asyncio.sleep(0)
+    await hass.async_block_till_done()
+    assert state(hass, f"{STATION}_connected", "binary_sensor") == "on"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_last_seen(hass: HomeAssistant) -> None:
+    """Moves in steps while packets arrive, exact once the probe is silent."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, title="Probe", data={"address": ADDRESS}
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    key = f"{ADDRESS}_last_seen"
+    assert state(hass, key) == "unknown"
+    coordinator = entry.runtime_data
+    now = dt_util.utcnow()
+    start = monotonic() - 100
+    states = []
+    for step, seen in enumerate((0, 30, 70, 90, 90), start=1):
+        coordinator.last_data_at = start + seen
+        async_fire_time_changed(hass, now + timedelta(seconds=31 * step))
+        await hass.async_block_till_done()
+        states.append(dt_util.parse_datetime(state(hass, key)))
+    moved = [(s - states[0]).total_seconds() for s in states]
+    assert moved == pytest.approx([0, 0, 70, 70, 90], abs=1)
+    assert await hass.config_entries.async_unload(entry.entry_id)

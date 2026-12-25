@@ -23,6 +23,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
@@ -32,7 +33,9 @@ from .const import (
     CONNECTION_AUTO,
     CONNECTION_OFF,
     DOMAIN,
+    STATION_HARDWARE_UUID,
     STATION_NOTIFY_UUID,
+    STATION_SOFTWARE_UUID,
     STATION_WRITE_UUID,
     channel_key,
     station_name,
@@ -54,11 +57,14 @@ RECONNECT_SECONDS = 15
 MAX_RECONNECT_SECONDS = 120
 SUBSCRIBE_TIMEOUT = 20
 DISCONNECT_TIMEOUT = 10
+VERSION_TIMEOUT = 10
 POLL_SECONDS = 5
 # A probe sends about once per second while the station receives it.
 CHANNEL_TIMEOUT = 30
 # The station itself reports every second. Silence means a dead connection.
 STATION_TIMEOUT = 60
+# The signal strength changes every second. Smaller changes are ignored.
+SIGNAL_STEP = 5
 
 # Automatic mode: a probe counts as out of direct range after this time. Shorter
 # than the time after which it becomes unavailable, so there is no gap.
@@ -95,6 +101,10 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         self.connection: str = entry.options.get(CONF_CONNECTION, CONNECTION_AUTO)
         self.voltage: float | None = None
         self.readings: dict[int, Reading] = {}
+        # Signal strength of the probes, measured by the station.
+        self.signals: dict[int, int] = {}
+        # Last known; unlike _in_use, it is kept when connecting again.
+        self.in_use: dict[int, bool] = {}
         self.targets: dict[int, float | None] = {}
         self.probes: dict[int, str] = {
             channel: address
@@ -104,6 +114,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         self._in_use: dict[int, bool] = {}
         self._channel_seen: dict[int, float] = {}
         self._last_data = 0.0
+        self._version_known = False
         self._disconnected_at = 0.0
         self._check_at = 0.0
         self._wake = asyncio.Event()
@@ -138,6 +149,12 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         if self._task is not None:
             self._task.cancel()
             await asyncio.wait({self._task}, timeout=DISCONNECT_TIMEOUT + 5)
+
+    @property
+    def last_data_at(self) -> float:
+        """Time of the last packet or notification; 0 if there was none."""
+        info = async_last_service_info(self.hass, self.address, connectable=True)
+        return max(info.time if info else 0.0, self._last_data)
 
     async def _async_update_data(self) -> None:
         """Nothing to poll, the station sends by itself."""
@@ -297,6 +314,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
             _LOGGER.debug("%s: connected", self.name)
             self.connected = True
             self.async_update_listeners()
+            await self._read_version(client)
             release_at = 0.0
             listening = True
             while (
@@ -342,6 +360,30 @@ class StationCoordinator(DataUpdateCoordinator[None]):
                 _LOGGER.debug("%s: disconnecting failed: %r", self.name, err)
         return released
 
+    async def _read_version(self, client: BleakClientWithServiceCache) -> None:
+        """Show the station's versions on its device; read them only once."""
+        if self._version_known:
+            return
+        try:
+            async with asyncio.timeout(VERSION_TIMEOUT):
+                software, hardware = [
+                    bytes(await client.read_gatt_char(uuid))
+                    .decode("ascii", "ignore")
+                    .strip("\0 ")
+                    or None
+                    for uuid in (STATION_SOFTWARE_UUID, STATION_HARDWARE_UUID)
+                ]
+        except (BleakError, TimeoutError) as err:
+            _LOGGER.debug("%s: version not read: %r", self.name, err)
+            return
+        self._version_known = True
+        dr.async_get(self.hass).async_get_or_create(
+            config_entry_id=self.config_entry.entry_id,
+            connections={(dr.CONNECTION_BLUETOOTH, self.address)},
+            sw_version=software,
+            hw_version=hardware,
+        )
+
     @callback
     def _handle_notification(self, _: BleakGATTCharacteristic, data: bytearray) -> None:
         # Notifications still arrive while disconnecting. The readings have been
@@ -362,16 +404,32 @@ class StationCoordinator(DataUpdateCoordinator[None]):
             return
         self._failures = 0
         now = self._last_data = monotonic()
-        before = (self.voltage, dict(self.readings), dict(self.targets))
+        before = self._values()
         self._apply(update, now)
-        if (self.voltage, self.readings, self.targets) != before:
+        if self._values() != before:
             self.async_update_listeners()
+
+    @callback
+    def _values(self) -> tuple[object, ...]:
+        """Everything the entities show."""
+        return (
+            self.voltage,
+            dict(self.readings),
+            dict(self.targets),
+            dict(self.signals),
+            dict(self.in_use),
+        )
 
     @callback
     def _apply(self, update: StationUpdate, now: float) -> None:
         if update.voltage is not None:
             self.voltage = update.voltage
         self._in_use.update(update.in_use)
+        self.in_use.update(update.in_use)
+        for channel, signal in update.signals.items():
+            shown = self.signals.get(channel)
+            if shown is None or abs(signal - shown) >= SIGNAL_STEP:
+                self.signals[channel] = signal
         if update.targets:
             # Sent once after connecting; only now commands make sense.
             self.targets.update(update.targets)
@@ -389,6 +447,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
     def _drop(self, channel: int) -> None:
         self._channel_seen.pop(channel, None)
         self.readings.pop(channel, None)
+        self.signals.pop(channel, None)
         self._pass_on(channel, None)
 
     @callback
