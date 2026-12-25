@@ -666,3 +666,28 @@ async def test_station_entity_ids(
     ):
         assert hass.states.get(entity_id) is not None, entity_id
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_connection_breaks_off_right_away(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A connection that is lost while subscribing never counts as connected."""
+    client, connect, _ = fake_station(monkeypatch)
+    client.start_notify.side_effect = lambda *_: connect.call_args.kwargs[
+        "disconnected_callback"
+    ](client)
+    entry = add_station(hass, {"connection": "always"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    states = []
+    coordinator.async_add_listener(lambda: states.append(coordinator.connected))
+    client.disconnect.reset_mock()
+    connect.reset_mock()
+    async with asyncio.timeout(5):
+        while client.disconnect.await_count == 0:
+            coordinator._wake.set()
+            await asyncio.sleep(0.01)
+    assert states
+    assert not any(states)
+    assert await hass.config_entries.async_unload(entry.entry_id)

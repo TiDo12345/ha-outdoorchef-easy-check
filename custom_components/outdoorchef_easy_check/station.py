@@ -291,6 +291,9 @@ class StationCoordinator(DataUpdateCoordinator[None]):
                 await client.start_notify(
                     STATION_NOTIFY_UUID, self._handle_notification
                 )
+            if lost:
+                # With a weak signal, it can break off right away.
+                return False
             _LOGGER.debug("%s: connected", self.name)
             self.connected = True
             self.async_update_listeners()
