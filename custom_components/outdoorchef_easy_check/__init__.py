@@ -15,9 +15,7 @@ PLATFORMS = [
 ]
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: EasyCheckConfigEntry
-) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: EasyCheckConfigEntry) -> bool:
     """Set up one probe or the station."""
     coordinator: EasyCheckCoordinator | StationCoordinator
     if entry.data.get(CONF_STATION):
@@ -30,9 +28,7 @@ async def async_setup_entry(
     return True
 
 
-async def async_unload_entry(
-    hass: HomeAssistant, entry: EasyCheckConfigEntry
-) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: EasyCheckConfigEntry) -> bool:
     """Unload one probe or the station."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False

@@ -13,13 +13,6 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
 from habluetooth import BluetoothServiceInfoBleak
-from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER, ConfigEntryState
-from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
-from homeassistant.util import dt as dt_util
-
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -31,6 +24,12 @@ from custom_components.outdoorchef_easy_check.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.outdoorchef_easy_check.parser import Reading
+from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER, ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.util import dt as dt_util
 
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 STATION = "11:22:33:44:55:66"
@@ -52,9 +51,7 @@ def entity_registry_enabled_by_default() -> Iterator[None]:
         yield
 
 
-def service_info(
-    data: bytes = PACKET, age: float = 0
-) -> BluetoothServiceInfoBleak:
+def service_info(data: bytes = PACKET, age: float = 0) -> BluetoothServiceInfoBleak:
     """Build an advertisement."""
     return BluetoothServiceInfoBleak(
         name=ADDRESS,
@@ -148,7 +145,9 @@ def state(hass: HomeAssistant, unique_id: str, platform: str = "sensor") -> str:
     return hass.states.get(entity_id).state
 
 
-STATUS = "0005940f00016400000000ffff00006400000000ffff00006400000000ffff00006400000000ffff00"
+STATUS = (
+    "0005940f00016400000000ffff00006400000000ffff00006400000000ffff00006400000000ffff00"
+)
 
 
 def fake_station(
@@ -338,9 +337,7 @@ async def test_target_and_connection(
     assert client.disconnect.await_count == 0
 
     # Once it is received directly, the station is released and left alone.
-    monkeypatch.setattr(
-        type(probe.runtime_data), "received_directly", lambda *_: True
-    )
+    monkeypatch.setattr(type(probe.runtime_data), "received_directly", lambda *_: True)
     async with asyncio.timeout(5):
         while client.disconnect.await_count == 0:
             await asyncio.sleep(0.01)
@@ -351,9 +348,7 @@ async def test_target_and_connection(
     assert state(hass, f"{STATION}_connected", "binary_sensor") == "off"
 
     # Out of direct range again: connect. Switched off: disconnect at once.
-    monkeypatch.setattr(
-        type(probe.runtime_data), "received_directly", lambda *_: False
-    )
+    monkeypatch.setattr(type(probe.runtime_data), "received_directly", lambda *_: False)
     async with asyncio.timeout(5):
         while connect.await_count == connections:
             await asyncio.sleep(0.01)
@@ -480,7 +475,9 @@ async def test_diagnostics(
     for frame in ("0009ffeeddccbbaa", "0009112233445566", STATUS):
         notify(None, bytearray.fromhex(frame))
 
-    path = "custom_components.outdoorchef_easy_check.diagnostics.async_last_service_info"
+    path = (
+        "custom_components.outdoorchef_easy_check.diagnostics.async_last_service_info"
+    )
     with patch(path, return_value=station_info()):
         result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["last_notifications"] == ["0009000000000000", STATUS]
@@ -522,7 +519,7 @@ async def test_late_confirmation(
     """The late confirmation of one command does not confirm the next one."""
     monkeypatch.setattr(station_module, "CONFIRM_TIMEOUT", 0.1)
     monkeypatch.setattr(station_module, "COMMAND_TIMEOUT", 2)
-    client, connect, subscribed = fake_station(monkeypatch)
+    client, _, subscribed = fake_station(monkeypatch)
     entry = add_station(hass, {"connection": "always"})
     assert await hass.config_entries.async_setup(entry.entry_id)
     async with asyncio.timeout(5):
@@ -637,9 +634,7 @@ async def test_probe_without_station(
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-        entities = er.async_entries_for_config_entry(
-            er.async_get(hass), entry.entry_id
-        )
+        entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         # These IDs are used in the README.
         assert {entity.entity_id for entity in entities} == {
             "sensor.easy_check_eeff_core_temperature",

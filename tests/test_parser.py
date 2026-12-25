@@ -7,9 +7,7 @@ import sys
 import pytest
 
 # Loaded by path so that these tests run without Home Assistant.
-_PATH = (
-    Path(__file__).parents[1] / "custom_components/outdoorchef_easy_check/parser.py"
-)
+_PATH = Path(__file__).parents[1] / "custom_components/outdoorchef_easy_check/parser.py"
 _SPEC = importlib.util.spec_from_file_location("easy_check_parser", _PATH)
 parser = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = parser

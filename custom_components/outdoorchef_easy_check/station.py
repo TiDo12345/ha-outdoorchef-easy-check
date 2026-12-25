@@ -240,9 +240,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
     def _retry_seconds(self) -> float:
         """Time until the next attempt, longer after each failure in a row."""
         self._failures = min(self._failures + 1, 8)
-        return min(
-            RECONNECT_SECONDS * 2 ** (self._failures - 1), MAX_RECONNECT_SECONDS
-        )
+        return min(RECONNECT_SECONDS * 2 ** (self._failures - 1), MAX_RECONNECT_SECONDS)
 
     async def _pause(self, seconds: float) -> None:
         """Wait, but not longer than until something happens."""

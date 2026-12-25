@@ -76,7 +76,7 @@ class EasyCheckConfigFlow(ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(
         config_entry: EasyCheckConfigEntry,
-    ) -> "StationOptionsFlow":
+    ) -> StationOptionsFlow:
         """Change the assignment of the probes."""
         return StationOptionsFlow()
 
