@@ -24,5 +24,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/TiDo12345/ha-outdoorchef-easy-check/issues",
   "requirements": [],
-  "version": "0.8.0"
+  "version": "0.8.1"
 }

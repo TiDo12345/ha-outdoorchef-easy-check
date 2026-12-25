@@ -79,3 +79,11 @@ rules:
   stale-devices:
     status: exempt
     comment: Each config entry is one device.
+  # Platinum
+  async-dependency:
+    status: exempt
+    comment: The integration has no external dependencies.
+  inject-websession:
+    status: exempt
+    comment: The integration makes no web requests.
+  strict-typing: done

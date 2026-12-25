@@ -5,15 +5,13 @@ from homeassistant.components.number import (
     NumberEntity,
     NumberMode,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CHANNELS
-from .coordinator import EasyCheckCoordinator
 from .entity import ChannelEntity
-from .station import StationCoordinator
+from .station import EasyCheckConfigEntry, StationCoordinator
 
 # The station takes one command at a time.
 PARALLEL_UPDATES = 1
@@ -21,7 +19,7 @@ PARALLEL_UPDATES = 1
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry[EasyCheckCoordinator | StationCoordinator],
+    entry: EasyCheckConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Create the targets of the station."""

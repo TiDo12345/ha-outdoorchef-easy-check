@@ -1,12 +1,11 @@
 """Outdoorchef Easy Check: wireless meat probes and their station over Bluetooth."""
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, Platform
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_STATION, DOMAIN
 from .coordinator import EasyCheckCoordinator
-from .station import StationCoordinator
+from .station import EasyCheckConfigEntry, StationCoordinator
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -17,7 +16,7 @@ PLATFORMS = [
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry[EasyCheckCoordinator | StationCoordinator]
+    hass: HomeAssistant, entry: EasyCheckConfigEntry
 ) -> bool:
     """Set up one probe or the station."""
     coordinator: EasyCheckCoordinator | StationCoordinator
@@ -32,7 +31,7 @@ async def async_setup_entry(
 
 
 async def async_unload_entry(
-    hass: HomeAssistant, entry: ConfigEntry[EasyCheckCoordinator | StationCoordinator]
+    hass: HomeAssistant, entry: EasyCheckConfigEntry
 ) -> bool:
     """Unload one probe or the station."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
@@ -42,7 +41,7 @@ async def async_unload_entry(
     return True
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: EasyCheckConfigEntry) -> None:
     """Free the station channel of a removed probe; it then gets its own sensors."""
     address = entry.data.get(CONF_ADDRESS)
     for station in hass.config_entries.async_entries(DOMAIN):

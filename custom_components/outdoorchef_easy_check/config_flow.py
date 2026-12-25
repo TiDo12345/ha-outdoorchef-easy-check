@@ -2,11 +2,10 @@
 
 from typing import Any
 
-import voluptuous as vol
+import probatio
 
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import (
-    ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
@@ -31,9 +30,10 @@ from .const import (
     station_name,
 )
 from .parser import parse
+from .station import EasyCheckConfigEntry
 
 
-def _channel_schema(hass: HomeAssistant) -> vol.Schema:
+def _channel_schema(hass: HomeAssistant) -> probatio.Schema:
     """One optional probe per station channel."""
     probes = SelectSelector(
         SelectSelectorConfig(
@@ -46,7 +46,9 @@ def _channel_schema(hass: HomeAssistant) -> vol.Schema:
             ]
         )
     )
-    return vol.Schema({vol.Optional(channel_key(c)): probes for c in CHANNELS})
+    return probatio.Schema(
+        {probatio.Optional(channel_key(c)): probes for c in CHANNELS}
+    )
 
 
 def _errors(user_input: dict[str, Any]) -> dict[str, str]:
@@ -66,13 +68,15 @@ class EasyCheckConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_supports_options_flow(config_entry: ConfigEntry) -> bool:
+    def async_supports_options_flow(config_entry: EasyCheckConfigEntry) -> bool:
         """Only the station has options."""
         return bool(config_entry.data.get(CONF_STATION))
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> "StationOptionsFlow":
+    def async_get_options_flow(
+        config_entry: EasyCheckConfigEntry,
+    ) -> "StationOptionsFlow":
         """Change the assignment of the probes."""
         return StationOptionsFlow()
 

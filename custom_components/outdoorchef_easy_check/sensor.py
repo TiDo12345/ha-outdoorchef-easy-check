@@ -16,7 +16,6 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
@@ -34,7 +33,7 @@ from .const import CHANNELS, DOMAIN, probe_name
 from .coordinator import PROBE_TIMEOUT, EasyCheckCoordinator
 from .entity import ChannelEntity, StationEntity, station_device_info
 from .parser import Reading, station_battery
-from .station import StationCoordinator
+from .station import EasyCheckConfigEntry, StationCoordinator
 
 # Only for the signal strength and the time of the last packet, which change with
 # every packet. All other sensors are updated as soon as there is a new value.
@@ -102,7 +101,7 @@ STATION_BATTERY = SensorEntityDescription(
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry[EasyCheckCoordinator | StationCoordinator],
+    entry: EasyCheckConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Create the sensors of one probe or the station."""
@@ -239,7 +238,10 @@ class SignalSensor(PolledSensor):
         )
         if info is not None and monotonic() - info.time < PROBE_TIMEOUT:
             self._attr_native_value = info.rssi
-        elif not (station and self._coordinator.connected):
+        elif not (
+            isinstance(self._coordinator, StationCoordinator)
+            and self._coordinator.connected
+        ):
             self._attr_native_value = None
         # The station sends no packets while it is connected: keep the last value.
         self._attr_available = self._attr_native_value is not None

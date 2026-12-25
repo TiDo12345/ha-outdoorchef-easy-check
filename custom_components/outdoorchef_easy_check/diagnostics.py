@@ -6,17 +6,19 @@ from homeassistant.components.bluetooth import (
     async_discovered_service_info,
     async_last_service_info,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN, SERVICE_DATA_UUID, STATION_NAME_PREFIX
-from .coordinator import EasyCheckCoordinator
-from .station import StationCoordinator
+from .station import EasyCheckConfigEntry, StationCoordinator
 
 
 def _hex(hass: HomeAssistant, data: bytes) -> str:
     """Raw data as text, with the addresses of all known devices set to zero."""
-    known = {entry.unique_id for entry in hass.config_entries.async_entries(DOMAIN)}
+    known = {
+        entry.unique_id
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.unique_id
+    }
     known |= {
         info.address
         for info in async_discovered_service_info(hass, connectable=False)
@@ -30,7 +32,7 @@ def _hex(hass: HomeAssistant, data: bytes) -> str:
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry[EasyCheckCoordinator | StationCoordinator]
+    hass: HomeAssistant, entry: EasyCheckConfigEntry
 ) -> dict[str, Any]:
     """Return what was received, and what was read from it."""
     coordinator = entry.runtime_data

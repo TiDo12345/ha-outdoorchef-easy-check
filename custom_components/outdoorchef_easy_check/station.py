@@ -87,12 +87,15 @@ STATUS_SECONDS = 10
 MAX_FRAMES = 32
 
 
+type EasyCheckConfigEntry = ConfigEntry[EasyCheckCoordinator | StationCoordinator]
+
+
 class StationCoordinator(DataUpdateCoordinator[None]):
     """Holds the latest values of the station and passes on the probe readings."""
 
-    config_entry: ConfigEntry
+    config_entry: EasyCheckConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: EasyCheckConfigEntry) -> None:
         """Prepare; the connection is made in the background."""
         self.address: str = entry.data[CONF_ADDRESS]
         super().__init__(
@@ -221,7 +224,7 @@ class StationCoordinator(DataUpdateCoordinator[None]):
     async def _run(self) -> None:
         """Connect whenever the station is wanted."""
         while True:
-            pause = POLL_SECONDS
+            pause: float = POLL_SECONDS
             try:
                 if self._wanted() and not await self._connect_and_listen():
                     pause = self._retry_seconds()
@@ -476,12 +479,13 @@ class StationCoordinator(DataUpdateCoordinator[None]):
         """The probe assigned to this channel, if it is set up."""
         if (address := self.probes.get(channel)) is None:
             return None
-        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
-            DOMAIN, address
+        entry: EasyCheckConfigEntry | None = (
+            self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, address)
         )
         if entry is None or entry.state is not ConfigEntryState.LOADED:
             return None
-        return entry.runtime_data
+        coordinator = entry.runtime_data
+        return coordinator if isinstance(coordinator, EasyCheckCoordinator) else None
 
     @callback
     def _pass_on(self, channel: int, reading: Reading | None) -> None:

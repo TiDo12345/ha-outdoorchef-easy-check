@@ -1,15 +1,13 @@
 """Choose when Home Assistant connects to the station."""
 
 from homeassistant.components.select import SelectEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import CONNECTIONS
-from .coordinator import EasyCheckCoordinator
 from .entity import StationEntity
-from .station import StationCoordinator
+from .station import EasyCheckConfigEntry, StationCoordinator
 
 # The choice is only stored, the station gets no command.
 PARALLEL_UPDATES = 0
@@ -17,7 +15,7 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry[EasyCheckCoordinator | StationCoordinator],
+    entry: EasyCheckConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Create the selection for the station."""
