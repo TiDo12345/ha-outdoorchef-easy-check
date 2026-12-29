@@ -116,16 +116,12 @@ the probes are.
 
 [![Open this repository in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=TiDo12345&repository=ha-outdoorchef-easy-check&category=integration)
 
-Use the button above and continue with step 3, or start with step 1:
-
-1. Open **Settings > Marketplace** and select **Add from link** at the top right.
-2. Enter `https://github.com/TiDo12345/ha-outdoorchef-easy-check` and select **Add**.
-3. Download **Outdoorchef Easy Check** and restart Home Assistant.
-4. Take the probes out of the charger. They appear as discovered under
+1. Open **Settings > Marketplace** and search for **Outdoorchef Easy Check**, or use the button above.
+2. Download it and restart Home Assistant.
+3. Take the probes out of the charger. They appear as discovered under
    **Settings > Devices & services**. Add each one there.
 
-The Marketplace is what HACS became in Home Assistant 2026.11. In 2026.10, open HACS instead, choose
-**Custom repositories** in the menu at the top right and add the link with type **Integration**.
+The Marketplace is what HACS became in Home Assistant 2026.11. In 2026.10, open HACS and search there instead.
 
 To install it by hand, copy `custom_components/outdoorchef_easy_check` into the `custom_components` folder of
 your configuration and restart.
